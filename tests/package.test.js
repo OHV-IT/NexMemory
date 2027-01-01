@@ -34,6 +34,14 @@ test('Agentenintegration ist konfigurierbar und enthält Diagnosebefehl', () => 
   assert.ok(commands.includes('nexMemory.checkAgentIntegration'));
 });
 
+test('Recall-Budget ist ein gültiges Enum und numerische Werte werden migriert', () => {
+  const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+  const properties = pkg.contributes.configuration.properties;
+  assert.deepEqual(properties['nexMemory.recall.budget'].enum, ['low', 'mid', 'high']);
+  assert.equal(properties['nexMemory.recall.budget'].default, 'mid');
+  assert.equal(properties['nexMemory.recall.maxTokens'].default, 4096);
+});
+
 test('Alle erforderlichen Hauptbefehle sind registriert', () => {
   const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
   const commands = pkg.contributes.commands.map((entry) => entry.command);

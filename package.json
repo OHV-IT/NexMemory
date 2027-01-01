@@ -2,7 +2,7 @@
   "name": "nexmemory",
   "displayName": "NexMemory",
   "description": "Projektbezogene KI-Erinnerungen mit einem zentralen Hindsight-Server",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "publisher": "nexsuite",
   "license": "MIT",
   "extensionKind": [
@@ -364,6 +364,29 @@
           "minimum": 0,
           "scope": "window",
           "description": "Cache-Dauer für automatische Recall-Abfragen"
+        },
+        "nexMemory.recall.budget": {
+          "type": "string",
+          "enum": [
+            "low",
+            "mid",
+            "high"
+          ],
+          "enumDescriptions": [
+            "Niedrig",
+            "Mittel",
+            "Hoch"
+          ],
+          "default": "mid",
+          "scope": "window",
+          "description": "Recall-Suchaufwand"
+        },
+        "nexMemory.recall.maxTokens": {
+          "type": "number",
+          "default": 4096,
+          "minimum": 1,
+          "scope": "window",
+          "description": "Maximales Recall-Tokenbudget"
         },
         "nexMemory.cache.enabled": {
           "type": "boolean",

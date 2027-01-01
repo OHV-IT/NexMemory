@@ -43,7 +43,11 @@ var vscode7 = __toESM(require("vscode"));
 var vscode = __toESM(require("vscode"));
 var ConfigurationService = class {
   get(key, defaultValue) {
-    return vscode.workspace.getConfiguration("nexMemory").get(key, defaultValue);
+    const value = vscode.workspace.getConfiguration("nexMemory").get(key, defaultValue);
+    if (key === "recall.budget") {
+      return typeof value === "string" && (value === "low" || value === "mid" || value === "high") ? value : "mid";
+    }
+    return value;
   }
   getActiveProfile(profiles) {
     const id = this.get("activeProfile", "default");
@@ -51,6 +55,15 @@ var ConfigurationService = class {
   }
   async update(key, value) {
     await vscode.workspace.getConfiguration("nexMemory").update(key, value, vscode.ConfigurationTarget.Workspace);
+  }
+  async migrateRecallBudget() {
+    const configuration = vscode.workspace.getConfiguration("nexMemory");
+    const value = configuration.get("recall.budget");
+    if (value !== "low" && value !== "mid" && value !== "high") {
+      if (typeof configuration.update === "function") {
+        await configuration.update("recall.budget", "mid", vscode.ConfigurationTarget.Workspace);
+      }
+    }
   }
   async reset() {
     for (const key of [
@@ -85,7 +98,9 @@ var ConfigurationService = class {
       "cache.backgroundSync",
       "cache.backgroundIntervalSeconds",
       "cache.maxAgeDays",
-      "cache.offlineEnabled"
+      "cache.offlineEnabled",
+      "recall.budget",
+      "recall.maxTokens"
     ]) {
       await this.update(key, void 0);
     }
@@ -114,6 +129,14 @@ var SecretManager = class {
     return /* @__PURE__ */ new Set();
   }
 };
+
+// src/hindsight/RecallBudget.ts
+function normalizeRecallBudget(value) {
+  return value === "low" || value === "high" ? value : "mid";
+}
+function normalizeMaxTokens(value, fallback = 4096) {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : fallback;
+}
 
 // src/hindsight/HindsightClient.ts
 var HindsightClient = class {
@@ -306,22 +329,38 @@ var HindsightClient = class {
       body: JSON.stringify(config)
     });
   }
-  retain(bankId, text, tags) {
+  async retain(bankId, text, tags) {
+    if (!bankId?.trim()) return { ok: false, error: "Keine Speicherbank-ID f\xFCr Retain angegeben" };
+    if (!text?.trim()) return { ok: false, error: "Retain-Inhalt darf nicht leer sein" };
+    const normalizedTags = tags?.map((tag) => tag.trim()).filter(Boolean);
     return this.request(`/banks/${encodeURIComponent(bankId)}/memories`, {
       method: "POST",
-      body: JSON.stringify({ items: [{ content: text, ...tags ? { tags } : {} }] })
+      body: JSON.stringify({
+        items: [{ content: text.trim(), ...normalizedTags?.length ? { tags: normalizedTags } : {} }],
+        async: false
+      })
     });
   }
-  recall(bankId, query, budget) {
+  async recall(bankId, query, budget = "mid", maxTokens) {
+    if (!bankId?.trim()) return { ok: false, error: "Keine Speicherbank-ID f\xFCr Recall angegeben" };
+    if (!query?.trim()) return { ok: false, error: "Recall-Query darf nicht leer sein" };
+    const normalizedBudget = normalizeRecallBudget(budget);
+    const normalizedMaxTokens = normalizeMaxTokens(maxTokens);
     return this.request(`/banks/${encodeURIComponent(bankId)}/memories/recall`, {
       method: "POST",
-      body: JSON.stringify({ query, ...budget ? { budget } : {} })
+      body: JSON.stringify({ query: query.trim(), budget: normalizedBudget, max_tokens: normalizedMaxTokens })
     });
   }
-  reflect(bankId, query) {
+  async reflect(bankId, query, budget = "mid", maxTokens) {
+    if (!bankId?.trim()) return { ok: false, error: "Keine Speicherbank-ID f\xFCr Reflect angegeben" };
+    if (!query?.trim()) return { ok: false, error: "Reflect-Query darf nicht leer sein" };
     return this.request(`/banks/${encodeURIComponent(bankId)}/reflect`, {
       method: "POST",
-      body: JSON.stringify({ query })
+      body: JSON.stringify({
+        query: query.trim(),
+        budget: normalizeRecallBudget(budget),
+        max_tokens: normalizeMaxTokens(maxTokens)
+      })
     });
   }
 };
@@ -583,7 +622,7 @@ var SettingsPanel = class {
     if (request.type === "setSetting" && message.key) {
       const key = message.key;
       const value = message.value;
-      await this.configuration.update(key, value);
+      await this.configuration.update(key.replace(/^nexMemory\./, ""), value);
       await this.callbacks.refresh();
       await this.sendState();
       return;
@@ -663,6 +702,8 @@ var SettingsPanel = class {
         cacheOffline: this.configuration.get("cache.offlineEnabled", true),
         cacheInterval: this.configuration.get("cache.backgroundIntervalSeconds", 300),
         cacheMaxAge: this.configuration.get("cache.maxAgeDays", 30),
+        recallBudget: this.configuration.get("recall.budget", "mid"),
+        recallMaxTokens: this.configuration.get("recall.maxTokens", 4096),
         agentIntegrationEnabled: this.configuration.get("agentIntegration.enabled", true),
         agentInstructionsEnabled: this.configuration.get("agentInstructions.enabled", true),
         agentRecallOnStart: this.configuration.get("agentIntegration.recallOnStart", true),
@@ -719,14 +760,14 @@ else if(page==='Automatisches Speichern')h='<h2>Automatisches Speichern</h2>'+bo
 else if(page==='Agent Hooks')h='<h2>Agent Hooks</h2><div class="actions"><button class="btn" data-command="nexMemory.installHooks">Hooks installieren</button><button class="btn secondary" data-command="nexMemory.removeHooks">Hooks entfernen</button></div><p class="hint">Offiziell unterst\xFCtzt: SessionStart mit zus\xE4tzlichem Kontext; Pre/Post-Tool, PreCompact und Stop/Sitzungsende je nach ausgew\xE4hltem Harness. UserPromptSubmit darf in Copilot-Command-Hooks das Prompt nicht ver\xE4ndern oder Zusatzkontext zur\xFCckgeben. Die Hook-Konfiguration liegt benutzerweit und nicht im Projekt.</p>';
 else if(page==='Ged\xE4chtnisanweisungen')h='<h2>Agentenanweisungen</h2><div class="card"><h3>Zentrale Copilot-Anweisung</h3><p>Beim Aktivieren werden die offiziellen benutzerweiten Instruktionsorte verwendet: <code>~/.copilot/copilot-instructions.md</code> beziehungsweise <code>~/.copilot/instructions/nexmemory.instructions.md</code>. Bei Remote-Umgebungen wird der Benutzerordner des Remote-Extension-Hosts verwendet.</p></div>';
 else if(page==='Agentenintegration')h='<h2>Agentenintegration</h2>'+boolRow('Automatische Ged\xE4chtnisintegration','nexMemory.agentIntegration.enabled',state?.agentIntegrationEnabled??true)+boolRow('Agentenanweisungen bereitstellen','nexMemory.agentInstructions.enabled',state?.agentInstructionsEnabled??true)+boolRow('Recall bei Sitzungsbeginn','nexMemory.agentIntegration.recallOnStart',state?.agentRecallOnStart??true)+boolRow('Recall vor neuen Aufgaben','nexMemory.agentIntegration.recallOnPrompt',state?.agentRecallOnPrompt??true)+boolRow('Retain nach abgeschlossenen Aufgaben','nexMemory.agentIntegration.retainOnStop',state?.agentRetainOnStop??true)+'<div class="card" style="margin-top:12px"><h3>Tats\xE4chlich aktive Agentenanweisung</h3><p class="hint">Die Anweisung wird benutzerweit bereitgestellt. MCP-Werkzeugaufrufe werden erst vom Agenten selbst best\xE4tigt.</p><textarea id="agent-instruction" style="width:100%;min-height:280px"></textarea><div class="actions" style="margin-top:12px"><button class="btn" id="save-agent-instruction">Anweisung speichern</button><button class="btn secondary" id="reset-agent-instruction">Werkseinstellung wiederherstellen</button><button class="btn secondary" data-command="nexMemory.checkAgentIntegration">Integration \xFCberpr\xFCfen</button></div></div>';
-else if(page==='Kontextbudget')h='<h2>Kontextbudget</h2><div class="form-grid">'+field('Globales Ged\xE4chtnis (Tokens)','nexMemory.automation.context.globalTokens',state?.globalTokens||1500,{type:'number',hint:'Standard: 1500'})+field('Projektged\xE4chtnis (Tokens)','nexMemory.automation.context.projectTokens',state?.projectTokens||4000,{type:'number',hint:'Standard: 4000'})+field('Cache-Dauer (Sekunden)','nexMemory.automation.context.cacheSeconds',state?.cacheSeconds||300,{type:'number',hint:'Standard: 300'})+'</div>';
+else if(page==='Kontextbudget')h='<h2>Kontextbudget</h2><div class="form-grid">'+field('Globales Ged\xE4chtnis (Tokens)','nexMemory.automation.context.globalTokens',state?.globalTokens||1500,{type:'number',hint:'Standard: 1500'})+field('Projektged\xE4chtnis (Tokens)','nexMemory.automation.context.projectTokens',state?.projectTokens||4000,{type:'number',hint:'Standard: 4000'})+'<div class="field"><label for="recall-budget">Recall-Aufwand</label><select id="recall-budget" data-setting="nexMemory.recall.budget"><option value="low" '+((state?.recallBudget||'mid')==='low'?'selected':'')+'>Niedrig (low)</option><option value="mid" '+((state?.recallBudget||'mid')==='mid'?'selected':'')+'>Mittel (mid)</option><option value="high" '+((state?.recallBudget||'mid')==='high'?'selected':'')+'>Hoch (high)</option></select></div><div class="field"><label for="recall-max-tokens">Maximales Recall-Tokenbudget</label><input id="recall-max-tokens" type="number" min="1" data-setting="nexMemory.recall.maxTokens" value="'+escapeHtml(state?.recallMaxTokens||4096)+'"></div>'+field('Cache-Dauer (Sekunden)','nexMemory.automation.context.cacheSeconds',state?.cacheSeconds||300,{type:'number',hint:'Standard: 300'})+'</div>';
 else if(page==='Aktivit\xE4tsprotokoll')h='<h2>Aktivit\xE4tsprotokoll</h2><table><thead><tr><th>Zeit</th><th>Ereignis</th><th>Bank</th><th>Operation</th><th>Status</th><th>Antwortzeit</th></tr></thead><tbody id="activity-rows"></tbody></table><div class="actions" style="margin-top:12px"><button class="btn secondary" id="clear-activity">Protokoll leeren</button></div>';
 else if(page==='Allgemein')h='<h2>Allgemein</h2>'+boolRow('Erweiterung aktiviert','nexMemory.enabled',state?.enabled??true)+'<div class="form-grid">'+field('Ausgabesprache','nexMemory.memory.language','de',{hint:'Standard: Deutsch'})+'<div></div></div>';
 else if(page==='Cache und Synchronisierung')h='<h2>Cache und Synchronisierung</h2><div class="card"><h3>Synchronisationsstatus</h3><div id="cache-status">Wird geladen\u2026</div></div><h3 style="margin-top:16px">Allgemein</h3>'+boolRow('Lokalen Cache aktivieren','nexMemory.cache.enabled',state?.cacheEnabled??true)+boolRow('Cache nach Neustart behalten','nexMemory.cache.persist',state?.cachePersist??true)+boolRow('Offline-Modus aktivieren','nexMemory.cache.offlineEnabled',state?.cacheOffline??true)+boolRow('Hintergrundsynchronisierung aktivieren','nexMemory.cache.backgroundSync',state?.cacheBackgroundSync??true)+'<h3>Synchronisierung</h3>'+boolRow('Beim Start aktualisieren','nexMemory.cache.syncOnStart',state?.cacheSyncOnStart??true)+boolRow('Beim Projektwechsel aktualisieren','nexMemory.cache.syncOnProjectChange',state?.cacheSyncOnProjectChange??true)+boolRow('Beim \xD6ffnen der Einstellungen aktualisieren','nexMemory.cache.syncOnSettings',state?.cacheSyncOnSettings??true)+boolRow('Automatische Synchronisierung','nexMemory.cache.autoSync',state?.cacheAutoSync??true)+'<div class="form-grid">'+field('Aktualisierungsintervall (Sekunden)','nexMemory.cache.backgroundIntervalSeconds',state?.cacheInterval||300,{type:'number'})+field('Maximales Cache-Alter (Tage)','nexMemory.cache.maxAgeDays',state?.cacheMaxAge||30,{type:'number'})+'</div><h3 style="margin-top:16px">Speicherinformationen</h3><div class="grid" id="cache-stats"></div><div class="actions" style="margin-top:14px"><button class="btn" id="sync-now">Jetzt synchronisieren</button><button class="btn secondary" id="clear-project-cache">Projektcache leeren</button><button class="btn secondary" id="clear-global-cache">Globalen Cache leeren</button><button class="btn secondary" id="clear-all-cache">Gesamten Cache leeren</button></div>';
 else if(page==='Sicherheit')h='<h2>Sicherheit</h2>'+boolRow('Workspace Trust erforderlich','nexMemory.security.requireWorkspaceTrust',state?.requireTrust??true)+boolRow('Geheimnisschutz','nexMemory.security.secretProtection',true)+'<p class="hint">API-Keys werden ausschlie\xDFlich in SecretStorage gespeichert.</p>';
 else if(page==='Diagnose')h='<h2>Diagnose</h2><div class="actions"><button class="btn" data-command="nexMemory.runDiagnostics">Diagnose ausf\xFChren</button><button class="btn secondary" data-command="nexMemory.openLog">Protokoll \xF6ffnen</button></div>';
 else if(page==='Erweitert')h='<h2>Erweitert</h2>'+boolRow('Benachrichtigungen','nexMemory.notifications.enabled',true)+'<div class="form-grid">'+field('Verbindungs-Timeout','nexMemory.connection.timeout','15000',{type:'number'})+field('Wiederholungsversuche','nexMemory.connection.maxRetries','3',{type:'number'})+'</div>';
-else h='<h2>\xDCber NexMemory</h2><div class="card"><h3>Version 0.3.5</h3><p>Unabh\xE4ngige VS-Code-Erweiterung f\xFCr projektbezogene Hindsight-Speicherbanken.</p></div>';
+else h='<h2>\xDCber NexMemory</h2><div class="card"><h3>Version 0.3.6</h3><p>Unabh\xE4ngige VS-Code-Erweiterung f\xFCr projektbezogene Hindsight-Speicherbanken.</p></div>';
 document.getElementById('main').innerHTML='<section class="page active">'+h+'</section>';
 bindPage();
 if(page==='Dashboard'&&state)fillDashboard();
@@ -1245,6 +1286,7 @@ var ExtensionController = class {
   cacheOffline = false;
   async start() {
     await this.cache.load();
+    await this.configuration.migrateRecallBudget();
     const shared = this.context.globalState.get(this.profileKey);
     const legacy = this.context.workspaceState.get(this.profileKey);
     this.profiles = shared ?? legacy ?? [this.defaultProfile()];
@@ -1692,7 +1734,9 @@ var ExtensionController = class {
     const globalId = this.configuration.get("globalMemory.bankId", "global");
     const target = await vscode7.window.showQuickPick([.../* @__PURE__ */ new Set([globalId, ...targets])], { placeHolder: "Speicherbank ausw\xE4hlen" });
     if (!target) return;
-    const result = await this.client()?.recall(target, query);
+    const budget = normalizeRecallBudget(this.configuration.get("recall.budget", "mid"));
+    const maxTokens = this.configuration.get("recall.maxTokens", 4096);
+    const result = await this.client()?.recall(target, query, budget, maxTokens);
     if (!result?.ok) {
       vscode7.window.showErrorMessage(`Suche fehlgeschlagen: ${result?.error ?? "Keine Verbindung"}`);
       return;
@@ -1705,7 +1749,9 @@ var ExtensionController = class {
     const query = await vscode7.window.showInputBox({ title: "Reflect ausf\xFChren", prompt: "Frage oder Thema eingeben", ignoreFocusOut: true });
     if (!query) return;
     const bankId = this.projects[0]?.bankId ?? this.configuration.get("globalMemory.bankId", "global");
-    const result = await this.client()?.reflect(bankId, query);
+    const budget = normalizeRecallBudget(this.configuration.get("recall.budget", "mid"));
+    const maxTokens = this.configuration.get("recall.maxTokens", 4096);
+    const result = await this.client()?.reflect(bankId, query, budget, maxTokens);
     if (!result?.ok) {
       vscode7.window.showErrorMessage(`Reflect fehlgeschlagen: ${result?.error ?? "Keine Verbindung"}`);
       return;
@@ -1812,7 +1858,12 @@ var ExtensionController = class {
     this.logger.info(`Agentenanweisung bereitgestellt: ${hookStatus.instructionInstalled ? "ja" : "nein"}; Pfad ${hookStatus.instructionPath}`);
     this.logger.info(`Agent-Hooks installiert: ${hookStatus.installed ? "ja" : "nein"}; Hook-Br\xFCcke ${this.hookBridge.getUrl() ? "aktiv" : "nicht aktiv"}; Kontext\xFCbergabe nur \xFCber offiziell unterst\xFCtzte Hook-Ausgaben.`);
     if (projectId && projectId !== globalId) {
-      const recall = await client.recall(projectId, "integration test project memory availability", 4);
+      const recall = await client.recall(
+        projectId,
+        "integration test project memory availability",
+        normalizeRecallBudget(this.configuration.get("recall.budget", "mid")),
+        this.configuration.get("recall.maxTokens", 4096)
+      );
       this.logger.info(recall.ok ? "Recall-Test Projektspeicherbank: erfolgreich" : `Recall-Test Projektspeicherbank: fehlgeschlagen (${recall.error ?? "Unbekannt"})`);
     }
   }
@@ -1879,7 +1930,7 @@ var ExtensionController = class {
   truncateForTokens(text, tokens) {
     return text.slice(0, Math.max(0, tokens * 4));
   }
-  async cachedRecall(bankId, query, budget, cacheKey) {
+  async cachedRecall(bankId, query, budget, cacheKey, maxTokens = 4096) {
     const cacheSeconds = this.configuration.get("automation.context.cacheSeconds", 300);
     const now = Date.now();
     const cached = this.recallCache.get(cacheKey);
@@ -1887,7 +1938,7 @@ var ExtensionController = class {
     const client = this.client();
     if (!client) return { text: "", found: 0, cacheHit: false, success: false };
     const started = Date.now();
-    const result = await client.recall(bankId, query, budget);
+    const result = await client.recall(bankId, query, normalizeRecallBudget(budget), maxTokens);
     const elapsed = Date.now() - started;
     let text = "";
     if (result.ok && result.data) text = JSON.stringify(result.data);
@@ -1915,12 +1966,14 @@ var ExtensionController = class {
     const globalEnabled = this.configuration.get("globalMemory.enabled", true);
     const projectId = this.projects[0]?.bankId;
     if (globalEnabled) {
-      const global = await this.cachedRecall(globalId, "global rules preferences cross-project conventions", this.configuration.get("automation.context.globalTokens", 1500), `global:${globalId}:session`);
+      const recallBudget = normalizeRecallBudget(this.configuration.get("recall.budget", "mid"));
+      const global = await this.cachedRecall(globalId, "global rules preferences cross-project conventions", recallBudget, `global:${globalId}:session`, this.configuration.get("recall.maxTokens", 4096));
       if (global.success && global.text) parts.push(`Globales NexMemory-Wissen:
 ${this.truncateForTokens(global.text, this.configuration.get("automation.context.globalTokens", 1500))}`);
     }
     if (projectId && this.configuration.get("projectMemory.enabled", true)) {
-      const project = await this.cachedRecall(projectId, "current project status architecture decisions open tasks known issues solutions", this.configuration.get("automation.context.projectTokens", 4e3), `project:${projectId}:session`);
+      const recallBudget = normalizeRecallBudget(this.configuration.get("recall.budget", "mid"));
+      const project = await this.cachedRecall(projectId, "current project status architecture decisions open tasks known issues solutions", recallBudget, `project:${projectId}:session`, this.configuration.get("recall.maxTokens", 4096));
       if (project.success && project.text) parts.push(`Projektwissen ${projectId}:
 ${this.truncateForTokens(project.text, this.configuration.get("automation.context.projectTokens", 4e3))}`);
     }
@@ -1930,7 +1983,7 @@ ${this.truncateForTokens(project.text, this.configuration.get("automation.contex
     if (!this.configuration.get("agentIntegration.enabled", true) || !this.configuration.get("agentIntegration.recallOnPrompt", true) || !this.configuration.get("automation.promptRecall.enabled", false) || !prompt.trim()) return;
     const query = prompt.trim().slice(0, 500);
     const projectId = this.projects[0]?.bankId;
-    if (projectId) await this.cachedRecall(projectId, query, 20, `prompt:${projectId}:${query}`);
+    if (projectId) await this.cachedRecall(projectId, query, normalizeRecallBudget(this.configuration.get("recall.budget", "mid")), `prompt:${projectId}:${query}`, this.configuration.get("recall.maxTokens", 4096));
   }
   async prepareToolContext(toolName, toolInput) {
     if (!this.configuration.get("automation.preTool.enabled", false)) return "";
@@ -1939,7 +1992,7 @@ ${this.truncateForTokens(project.text, this.configuration.get("automation.contex
     if (!query) return "";
     const projectId = this.projects[0]?.bankId;
     if (!projectId) return "";
-    const result = await this.cachedRecall(projectId, query, 12, `tool:${projectId}:${toolName}`);
+    const result = await this.cachedRecall(projectId, query, normalizeRecallBudget(this.configuration.get("recall.budget", "mid")), `tool:${projectId}:${toolName}`, this.configuration.get("recall.maxTokens", 4096));
     return result.success && result.text ? this.truncateForTokens(result.text, 500) : "";
   }
   async preparePostToolContext(toolName, _toolInput, toolResponse) {

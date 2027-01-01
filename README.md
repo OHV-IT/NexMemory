@@ -26,6 +26,7 @@ NexMemory ist eine eigenständige deutsche Visual-Studio-Code-Erweiterung für p
 - Die globale Bankkonfiguration ist standardmäßig geschützt; Schreibzugriffe erfordern eine ausdrückliche Host-seitige Bestätigung
 - Persistenter lokaler Cache unter der VS-Code-globalStorageUri mit profil-, server- und bankisolierter Synchronisierung
 - Benutzerweite Agentenanweisungen und unterstützte Copilot-Hooks für SessionStart, Prompt-, Tool-, Komprimierungs- und Endereignisse
+- Recall-Budget: `low`, `mid` oder `high`; das Tokenlimit wird separat über `nexMemory.recall.maxTokens` konfiguriert
 
 ## Plattformstatus
 

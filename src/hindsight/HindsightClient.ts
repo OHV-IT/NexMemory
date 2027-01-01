@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { BankInfo, ConnectionProfile } from '../types';
 import { Logger } from '../diagnostics/Logger';
 import { SecretManager } from '../configuration/SecretManager';
+import { normalizeMaxTokens, normalizeRecallBudget, RecallBudget } from './RecallBudget';
 
 export interface RequestResult<T> {
   ok: boolean;
@@ -217,24 +218,40 @@ export class HindsightClient {
     });
   }
 
-  retain(bankId: string, text: string, tags?: string[]): Promise<RequestResult<unknown>> {
+  async retain(bankId: string, text: string, tags?: string[]): Promise<RequestResult<unknown>> {
+    if (!bankId?.trim()) return { ok: false, error: 'Keine Speicherbank-ID für Retain angegeben' };
+    if (!text?.trim()) return { ok: false, error: 'Retain-Inhalt darf nicht leer sein' };
+    const normalizedTags = tags?.map(tag => tag.trim()).filter(Boolean);
     return this.request<unknown>(`/banks/${encodeURIComponent(bankId)}/memories`, {
       method: 'POST',
-      body: JSON.stringify({ items: [{ content: text, ...(tags ? { tags } : {}) }] })
+      body: JSON.stringify({
+        items: [{ content: text.trim(), ...(normalizedTags?.length ? { tags: normalizedTags } : {}) }],
+        async: false
+      })
     });
   }
 
-  recall(bankId: string, query: string, budget?: number): Promise<RequestResult<unknown>> {
+  async recall(bankId: string, query: string, budget: RecallBudget = 'mid', maxTokens?: number): Promise<RequestResult<unknown>> {
+    if (!bankId?.trim()) return { ok: false, error: 'Keine Speicherbank-ID für Recall angegeben' };
+    if (!query?.trim()) return { ok: false, error: 'Recall-Query darf nicht leer sein' };
+    const normalizedBudget = normalizeRecallBudget(budget);
+    const normalizedMaxTokens = normalizeMaxTokens(maxTokens);
     return this.request<unknown>(`/banks/${encodeURIComponent(bankId)}/memories/recall`, {
       method: 'POST',
-      body: JSON.stringify({ query, ...(budget ? { budget } : {}) })
+      body: JSON.stringify({ query: query.trim(), budget: normalizedBudget, max_tokens: normalizedMaxTokens })
     });
   }
 
-  reflect(bankId: string, query: string): Promise<RequestResult<unknown>> {
+  async reflect(bankId: string, query: string, budget: RecallBudget = 'mid', maxTokens?: number): Promise<RequestResult<unknown>> {
+    if (!bankId?.trim()) return { ok: false, error: 'Keine Speicherbank-ID für Reflect angegeben' };
+    if (!query?.trim()) return { ok: false, error: 'Reflect-Query darf nicht leer sein' };
     return this.request<unknown>(`/banks/${encodeURIComponent(bankId)}/reflect`, {
       method: 'POST',
-      body: JSON.stringify({ query })
+      body: JSON.stringify({
+        query: query.trim(),
+        budget: normalizeRecallBudget(budget),
+        max_tokens: normalizeMaxTokens(maxTokens)
+      })
     });
   }
 }

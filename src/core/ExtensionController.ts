@@ -12,6 +12,7 @@ import { ActivityLog, ActivityEntry } from '../diagnostics/ActivityLog';
 import { HookBridge } from '../hooks/HookBridge';
 import { HookInstaller } from '../hooks/HookInstaller';
 import { CacheService } from '../cache/CacheService';
+import { normalizeRecallBudget, RecallBudget } from '../hindsight/RecallBudget';
 
 interface BankConfigBackup {
   id: string;
@@ -97,6 +98,7 @@ export class ExtensionController {
 
   async start(): Promise<void> {
     await this.cache.load();
+    await this.configuration.migrateRecallBudget();
     const shared = this.context.globalState.get<ConnectionProfile[]>(this.profileKey);
     const legacy = this.context.workspaceState.get<ConnectionProfile[]>(this.profileKey);
     this.profiles = shared ?? legacy ?? [this.defaultProfile()];
@@ -585,7 +587,9 @@ export class ExtensionController {
     const globalId = this.configuration.get<string>('globalMemory.bankId', 'global');
     const target = await vscode.window.showQuickPick([...new Set([globalId, ...targets])], { placeHolder: 'Speicherbank auswählen' });
     if (!target) return;
-    const result = await this.client()?.recall(target, query);
+    const budget = normalizeRecallBudget(this.configuration.get<unknown>('recall.budget', 'mid'));
+    const maxTokens = this.configuration.get<number>('recall.maxTokens', 4096);
+    const result = await this.client()?.recall(target, query, budget, maxTokens);
     if (!result?.ok) {
       vscode.window.showErrorMessage(`Suche fehlgeschlagen: ${result?.error ?? 'Keine Verbindung'}`);
       return;
@@ -599,7 +603,9 @@ export class ExtensionController {
     const query = await vscode.window.showInputBox({ title: 'Reflect ausführen', prompt: 'Frage oder Thema eingeben', ignoreFocusOut: true });
     if (!query) return;
     const bankId = this.projects[0]?.bankId ?? this.configuration.get<string>('globalMemory.bankId', 'global');
-    const result = await this.client()?.reflect(bankId, query);
+    const budget = normalizeRecallBudget(this.configuration.get<unknown>('recall.budget', 'mid'));
+    const maxTokens = this.configuration.get<number>('recall.maxTokens', 4096);
+    const result = await this.client()?.reflect(bankId, query, budget, maxTokens);
     if (!result?.ok) {
       vscode.window.showErrorMessage(`Reflect fehlgeschlagen: ${result?.error ?? 'Keine Verbindung'}`);
       return;
@@ -709,7 +715,12 @@ export class ExtensionController {
     this.logger.info(`Agentenanweisung bereitgestellt: ${hookStatus.instructionInstalled ? 'ja' : 'nein'}; Pfad ${hookStatus.instructionPath}`);
     this.logger.info(`Agent-Hooks installiert: ${hookStatus.installed ? 'ja' : 'nein'}; Hook-Brücke ${this.hookBridge.getUrl() ? 'aktiv' : 'nicht aktiv'}; Kontextübergabe nur über offiziell unterstützte Hook-Ausgaben.`);
     if (projectId && projectId !== globalId) {
-      const recall = await client.recall(projectId, 'integration test project memory availability', 4);
+      const recall = await client.recall(
+        projectId,
+        'integration test project memory availability',
+        normalizeRecallBudget(this.configuration.get<unknown>('recall.budget', 'mid')),
+        this.configuration.get<number>('recall.maxTokens', 4096)
+      );
       this.logger.info(recall.ok ? 'Recall-Test Projektspeicherbank: erfolgreich' : `Recall-Test Projektspeicherbank: fehlgeschlagen (${recall.error ?? 'Unbekannt'})`);
     }
   }
@@ -787,7 +798,13 @@ export class ExtensionController {
     return text.slice(0, Math.max(0, tokens * 4));
   }
 
-  private async cachedRecall(bankId: string, query: string, budget: number, cacheKey: string): Promise<{ text: string; found: number; cacheHit: boolean; success: boolean }> {
+  private async cachedRecall(
+    bankId: string,
+    query: string,
+    budget: RecallBudget,
+    cacheKey: string,
+    maxTokens = 4096
+  ): Promise<{ text: string; found: number; cacheHit: boolean; success: boolean }> {
     const cacheSeconds = this.configuration.get<number>('automation.context.cacheSeconds', 300);
     const now = Date.now();
     const cached = this.recallCache.get(cacheKey);
@@ -795,7 +812,7 @@ export class ExtensionController {
     const client = this.client();
     if (!client) return { text: '', found: 0, cacheHit: false, success: false };
     const started = Date.now();
-    const result = await client.recall(bankId, query, budget);
+    const result = await client.recall(bankId, query, normalizeRecallBudget(budget), maxTokens);
     const elapsed = Date.now() - started;
     let text = '';
     if (result.ok && result.data) text = JSON.stringify(result.data);
@@ -822,11 +839,13 @@ export class ExtensionController {
     const globalEnabled = this.configuration.get<boolean>('globalMemory.enabled', true);
     const projectId = this.projects[0]?.bankId;
     if (globalEnabled) {
-      const global = await this.cachedRecall(globalId, 'global rules preferences cross-project conventions', this.configuration.get<number>('automation.context.globalTokens', 1500), `global:${globalId}:session`);
+      const recallBudget = normalizeRecallBudget(this.configuration.get<unknown>('recall.budget', 'mid'));
+      const global = await this.cachedRecall(globalId, 'global rules preferences cross-project conventions', recallBudget, `global:${globalId}:session`, this.configuration.get<number>('recall.maxTokens', 4096));
       if (global.success && global.text) parts.push(`Globales NexMemory-Wissen:\n${this.truncateForTokens(global.text, this.configuration.get<number>('automation.context.globalTokens', 1500))}`);
     }
     if (projectId && this.configuration.get<boolean>('projectMemory.enabled', true)) {
-      const project = await this.cachedRecall(projectId, 'current project status architecture decisions open tasks known issues solutions', this.configuration.get<number>('automation.context.projectTokens', 4000), `project:${projectId}:session`);
+      const recallBudget = normalizeRecallBudget(this.configuration.get<unknown>('recall.budget', 'mid'));
+      const project = await this.cachedRecall(projectId, 'current project status architecture decisions open tasks known issues solutions', recallBudget, `project:${projectId}:session`, this.configuration.get<number>('recall.maxTokens', 4096));
       if (project.success && project.text) parts.push(`Projektwissen ${projectId}:\n${this.truncateForTokens(project.text, this.configuration.get<number>('automation.context.projectTokens', 4000))}`);
     }
     return parts.join('\n\n');
@@ -839,7 +858,7 @@ export class ExtensionController {
       || !prompt.trim()) return;
     const query = prompt.trim().slice(0, 500);
     const projectId = this.projects[0]?.bankId;
-    if (projectId) await this.cachedRecall(projectId, query, 20, `prompt:${projectId}:${query}`);
+    if (projectId) await this.cachedRecall(projectId, query, normalizeRecallBudget(this.configuration.get<unknown>('recall.budget', 'mid')), `prompt:${projectId}:${query}`, this.configuration.get<number>('recall.maxTokens', 4096));
   }
 
   private async prepareToolContext(toolName: string, toolInput: unknown): Promise<string> {
@@ -849,7 +868,7 @@ export class ExtensionController {
     if (!query) return '';
     const projectId = this.projects[0]?.bankId;
     if (!projectId) return '';
-    const result = await this.cachedRecall(projectId, query, 12, `tool:${projectId}:${toolName}`);
+    const result = await this.cachedRecall(projectId, query, normalizeRecallBudget(this.configuration.get<unknown>('recall.budget', 'mid')), `tool:${projectId}:${toolName}`, this.configuration.get<number>('recall.maxTokens', 4096));
     return result.success && result.text ? this.truncateForTokens(result.text, 500) : '';
   }
 

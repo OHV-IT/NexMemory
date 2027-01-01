@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.6
+
+- Recall-Budget zentral auf OSS-Enum `low | mid | high` korrigiert; numerische Werte werden auf `mid` migriert.
+- `budget` und `max_tokens` in Recall und Reflect getrennt validiert.
+- Retain sendet ausschließlich das OSS-kompatible `items`-Array mit `content`, optionalen Tags und `async: false`.
+- Kontextbudget-Seite enthält ein Recall-Budget-Dropdown und ein separates Ganzzahlfeld für `max_tokens`.
+
 ## 0.3.5
 
 - MCP-Registrierung bietet getrennte globale und projektspezifische Serverdefinitionen mit Authentifizierungsheadern.

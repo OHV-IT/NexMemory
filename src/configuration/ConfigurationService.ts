@@ -3,7 +3,11 @@ import { ConnectionProfile } from '../types';
 
 export class ConfigurationService {
   get<T>(key: string, defaultValue: T): T {
-    return vscode.workspace.getConfiguration('nexMemory').get<T>(key, defaultValue);
+    const value = vscode.workspace.getConfiguration('nexMemory').get<T>(key, defaultValue);
+    if (key === 'recall.budget') {
+      return (typeof value === 'string' && (value === 'low' || value === 'mid' || value === 'high') ? value : 'mid') as T;
+    }
+    return value;
   }
 
   getActiveProfile(profiles: ConnectionProfile[]): ConnectionProfile | undefined {
@@ -13,6 +17,16 @@ export class ConfigurationService {
 
   async update(key: string, value: unknown): Promise<void> {
     await vscode.workspace.getConfiguration('nexMemory').update(key, value, vscode.ConfigurationTarget.Workspace);
+  }
+
+  async migrateRecallBudget(): Promise<void> {
+    const configuration = vscode.workspace.getConfiguration('nexMemory');
+    const value = configuration.get<unknown>('recall.budget');
+    if (value !== 'low' && value !== 'mid' && value !== 'high') {
+      if (typeof configuration.update === 'function') {
+        await configuration.update('recall.budget', 'mid', vscode.ConfigurationTarget.Workspace);
+      }
+    }
   }
 
   async reset(): Promise<void> {
@@ -25,7 +39,8 @@ export class ConfigurationService {
       'notifications.enabled', 'logging.level',
       'cache.enabled', 'cache.persist', 'cache.autoSync', 'cache.syncOnStart',
       'cache.syncOnProjectChange', 'cache.syncOnSettings', 'cache.backgroundSync',
-      'cache.backgroundIntervalSeconds', 'cache.maxAgeDays', 'cache.offlineEnabled'
+      'cache.backgroundIntervalSeconds', 'cache.maxAgeDays', 'cache.offlineEnabled',
+      'recall.budget', 'recall.maxTokens'
     ]) {
       await this.update(key, undefined);
     }
