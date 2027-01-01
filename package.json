@@ -2,7 +2,7 @@
   "name": "nexmemory",
   "displayName": "NexMemory",
   "description": "Projektbezogene KI-Erinnerungen mit einem zentralen Hindsight-Server",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "publisher": "nexsuite",
   "license": "MIT",
   "extensionKind": [
@@ -359,6 +359,68 @@
           "minimum": 0,
           "scope": "window",
           "description": "Cache-Dauer für automatische Recall-Abfragen"
+        },
+        "nexMemory.cache.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Lokalen NexMemory-Cache aktivieren"
+        },
+        "nexMemory.cache.persist": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Cache nach Neustarts erhalten"
+        },
+        "nexMemory.cache.autoSync": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Automatische Hintergrundsynchronisierung aktivieren"
+        },
+        "nexMemory.cache.syncOnStart": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Beim Erweiterungsstart synchronisieren"
+        },
+        "nexMemory.cache.syncOnProjectChange": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Beim Projektwechsel synchronisieren"
+        },
+        "nexMemory.cache.syncOnSettings": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Beim Öffnen der Einstellungen synchronisieren"
+        },
+        "nexMemory.cache.backgroundSync": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Hintergrundaktualisierung aktivieren"
+        },
+        "nexMemory.cache.backgroundIntervalSeconds": {
+          "type": "number",
+          "default": 300,
+          "minimum": 30,
+          "scope": "window",
+          "description": "Hintergrundaktualisierungsintervall"
+        },
+        "nexMemory.cache.maxAgeDays": {
+          "type": "number",
+          "default": 30,
+          "minimum": 1,
+          "scope": "window",
+          "description": "Maximales Alter für Offline-Cachedaten"
+        },
+        "nexMemory.cache.offlineEnabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Offline-Modus aktivieren"
         }
       }
     }

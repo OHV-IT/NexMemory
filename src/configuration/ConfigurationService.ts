@@ -22,7 +22,10 @@ export class ConfigurationService {
       'projectMemory.enabled', 'projectMemory.autoSeed', 'memory.language', 'connection.timeout',
       'connection.maxRetries', 'connection.autoReconnect', 'remote.enabled',
       'security.requireWorkspaceTrust', 'security.secretProtection', 'statusBar.enabled',
-      'notifications.enabled', 'logging.level'
+      'notifications.enabled', 'logging.level',
+      'cache.enabled', 'cache.persist', 'cache.autoSync', 'cache.syncOnStart',
+      'cache.syncOnProjectChange', 'cache.syncOnSettings', 'cache.backgroundSync',
+      'cache.backgroundIntervalSeconds', 'cache.maxAgeDays', 'cache.offlineEnabled'
     ]) {
       await this.update(key, undefined);
     }

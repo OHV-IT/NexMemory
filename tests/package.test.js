@@ -14,6 +14,17 @@ test('Globale Speicherbank ist standardmäßig geschützt', () => {
   assert.equal(pkg.contributes.configuration.properties['nexMemory.globalMemory.protected'].default, true);
 });
 
+test('Cache-Synchronisierung ist standardmäßig persistent und konfigurierbar', () => {
+  const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+  const properties = pkg.contributes.configuration.properties;
+  assert.equal(properties['nexMemory.cache.enabled'].default, true);
+  assert.equal(properties['nexMemory.cache.persist'].default, true);
+  assert.equal(properties['nexMemory.cache.autoSync'].default, true);
+  assert.equal(properties['nexMemory.cache.backgroundIntervalSeconds'].default, 300);
+  assert.equal(properties['nexMemory.cache.maxAgeDays'].default, 30);
+  assert.equal(properties['nexMemory.cache.offlineEnabled'].default, true);
+});
+
 test('Alle erforderlichen Hauptbefehle sind registriert', () => {
   const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
   const commands = pkg.contributes.commands.map((entry) => entry.command);

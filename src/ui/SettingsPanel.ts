@@ -13,6 +13,9 @@ interface SettingsCallbacks {
   saveMission(bankId: string, mission: 'retain_mission' | 'observations_mission' | 'reflect_mission', value: string): Promise<void>;
   getProjects(): ProjectInfo[];
   getActivity(): Array<{ timestamp: string; event: string; bankId: string; operation: string; found?: number; tokens?: number; responseMs?: number; success: boolean; error?: string; cacheHit?: boolean }>;
+  getCacheState(): Promise<unknown>;
+  syncCache(bankId?: string): Promise<void>;
+  clearCache(scope: 'project' | 'global' | 'all', bankId?: string): Promise<void>;
   refresh(): Promise<void>;
 }
 
@@ -51,6 +54,17 @@ export class SettingsPanel {
       section?: string;
     };
     if (request.type === 'getState') {
+      await this.sendState();
+      return;
+    }
+    if (request.type === 'syncCache') {
+      await this.callbacks.syncCache(request.bankId);
+      await this.sendState();
+      return;
+    }
+    if (request.type === 'clearCache') {
+      const scope = (message as { scope?: 'project' | 'global' | 'all' }).scope ?? 'project';
+      await this.callbacks.clearCache(scope, request.bankId);
       await this.sendState();
       return;
     }
@@ -116,10 +130,12 @@ export class SettingsPanel {
   }
 
   private async sendState(): Promise<void> {
+    if (this.configuration.get<boolean>('cache.syncOnSettings', true)) void this.callbacks.syncCache();
     const profiles = this.callbacks.getProfiles();
     const activeId = this.configuration.get<string>('activeProfile', 'default');
     const projects = this.callbacks.getProjects();
     const activity = this.callbacks.getActivity();
+    const cacheState = await this.callbacks.getCacheState();
     await this.panel?.webview.postMessage({
       type: 'state',
       state: {
@@ -127,6 +143,7 @@ export class SettingsPanel {
         activeId,
         projects,
         activity,
+        cache: cacheState,
         environment: vscode.env.remoteName ? `Remote: ${vscode.env.remoteName}` : 'Lokal',
         remoteHost: vscode.env.remoteName ?? '—',
         workspaceTrust: vscode.workspace.isTrusted,
@@ -151,6 +168,17 @@ export class SettingsPanel {
         globalTokens: this.configuration.get<number>('automation.context.globalTokens', 1500),
         projectTokens: this.configuration.get<number>('automation.context.projectTokens', 4000),
         cacheSeconds: this.configuration.get<number>('automation.context.cacheSeconds', 300)
+        ,
+        cacheEnabled: this.configuration.get<boolean>('cache.enabled', true),
+        cachePersist: this.configuration.get<boolean>('cache.persist', true),
+        cacheAutoSync: this.configuration.get<boolean>('cache.autoSync', true),
+        cacheSyncOnStart: this.configuration.get<boolean>('cache.syncOnStart', true),
+        cacheSyncOnProjectChange: this.configuration.get<boolean>('cache.syncOnProjectChange', true),
+        cacheSyncOnSettings: this.configuration.get<boolean>('cache.syncOnSettings', true),
+        cacheBackgroundSync: this.configuration.get<boolean>('cache.backgroundSync', true),
+        cacheOffline: this.configuration.get<boolean>('cache.offlineEnabled', true),
+        cacheInterval: this.configuration.get<number>('cache.backgroundIntervalSeconds', 300),
+        cacheMaxAge: this.configuration.get<number>('cache.maxAgeDays', 30)
       }
     });
   }
@@ -170,7 +198,7 @@ const groups=[
 ['GEDÄCHTNIS',['Globales Gedächtnis','Projektgedächtnis','Speicherbanken','Missionen und Direktiven','Vorlagen']],
 ['INTEGRATION',['MCP-Server','Agentenanweisungen','Automatisierung']],
 ['GEDÄCHTNISAUTOMATISIERUNG',['Automatisierung Allgemein','Automatisches Abrufen','Automatisches Speichern','Agent Hooks','Gedächtnisanweisungen','Kontextbudget','Aktivitätsprotokoll']],
-['SYSTEM',['Allgemein','Sicherheit','Diagnose','Erweitert','Über NexMemory']]
+['SYSTEM',['Allgemein','Cache und Synchronisierung','Sicherheit','Diagnose','Erweitert','Über NexMemory']]
 ];
 function escapeHtml(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function field(label,key,value,options={}){const type=options.type||'text';return '<div class="field"><label for="'+escapeHtml(key)+'">'+escapeHtml(label)+'</label>'+('<textarea'?(type==='textarea'?'<textarea id="'+escapeHtml(key)+'" data-key="'+escapeHtml(key)+'">'+escapeHtml(value||'')+'</textarea>':'<input id="'+escapeHtml(key)+'" data-key="'+escapeHtml(key)+'" type="'+escapeHtml(type)+'" value="'+escapeHtml(value||'')+'">'):'')+(options.hint?'<span class="hint">'+escapeHtml(options.hint)+'</span>':'')+'</div>'}
@@ -205,10 +233,11 @@ else if(page==='Gedächtnisanweisungen')h='<h2>Agentenanweisungen</h2><div class
 else if(page==='Kontextbudget')h='<h2>Kontextbudget</h2><div class="form-grid">'+field('Globales Gedächtnis (Tokens)','nexMemory.automation.context.globalTokens',state?.globalTokens||1500,{type:'number',hint:'Standard: 1500'})+field('Projektgedächtnis (Tokens)','nexMemory.automation.context.projectTokens',state?.projectTokens||4000,{type:'number',hint:'Standard: 4000'})+field('Cache-Dauer (Sekunden)','nexMemory.automation.context.cacheSeconds',state?.cacheSeconds||300,{type:'number',hint:'Standard: 300'})+'</div>';
 else if(page==='Aktivitätsprotokoll')h='<h2>Aktivitätsprotokoll</h2><table><thead><tr><th>Zeit</th><th>Ereignis</th><th>Bank</th><th>Operation</th><th>Status</th><th>Antwortzeit</th></tr></thead><tbody id="activity-rows"></tbody></table><div class="actions" style="margin-top:12px"><button class="btn secondary" id="clear-activity">Protokoll leeren</button></div>';
 else if(page==='Allgemein')h='<h2>Allgemein</h2>'+boolRow('Erweiterung aktiviert','nexMemory.enabled',state?.enabled??true)+'<div class="form-grid">'+field('Ausgabesprache','nexMemory.memory.language','de',{hint:'Standard: Deutsch'})+'<div></div></div>';
+else if(page==='Cache und Synchronisierung')h='<h2>Cache und Synchronisierung</h2><div class="card"><h3>Synchronisationsstatus</h3><div id="cache-status">Wird geladen…</div></div><h3 style="margin-top:16px">Allgemein</h3>'+boolRow('Lokalen Cache aktivieren','nexMemory.cache.enabled',state?.cacheEnabled??true)+boolRow('Cache nach Neustart behalten','nexMemory.cache.persist',state?.cachePersist??true)+boolRow('Offline-Modus aktivieren','nexMemory.cache.offlineEnabled',state?.cacheOffline??true)+boolRow('Hintergrundsynchronisierung aktivieren','nexMemory.cache.backgroundSync',state?.cacheBackgroundSync??true)+'<h3>Synchronisierung</h3>'+boolRow('Beim Start aktualisieren','nexMemory.cache.syncOnStart',state?.cacheSyncOnStart??true)+boolRow('Beim Projektwechsel aktualisieren','nexMemory.cache.syncOnProjectChange',state?.cacheSyncOnProjectChange??true)+boolRow('Beim Öffnen der Einstellungen aktualisieren','nexMemory.cache.syncOnSettings',state?.cacheSyncOnSettings??true)+boolRow('Automatische Synchronisierung','nexMemory.cache.autoSync',state?.cacheAutoSync??true)+'<div class="form-grid">'+field('Aktualisierungsintervall (Sekunden)','nexMemory.cache.backgroundIntervalSeconds',state?.cacheInterval||300,{type:'number'})+field('Maximales Cache-Alter (Tage)','nexMemory.cache.maxAgeDays',state?.cacheMaxAge||30,{type:'number'})+'</div><h3 style="margin-top:16px">Speicherinformationen</h3><div class="grid" id="cache-stats"></div><div class="actions" style="margin-top:14px"><button class="btn" id="sync-now">Jetzt synchronisieren</button><button class="btn secondary" id="clear-project-cache">Projektcache leeren</button><button class="btn secondary" id="clear-global-cache">Globalen Cache leeren</button><button class="btn secondary" id="clear-all-cache">Gesamten Cache leeren</button></div>';
 else if(page==='Sicherheit')h='<h2>Sicherheit</h2>'+boolRow('Workspace Trust erforderlich','nexMemory.security.requireWorkspaceTrust',state?.requireTrust??true)+boolRow('Geheimnisschutz','nexMemory.security.secretProtection',true)+'<p class="hint">API-Keys werden ausschließlich in SecretStorage gespeichert.</p>';
 else if(page==='Diagnose')h='<h2>Diagnose</h2><div class="actions"><button class="btn" data-command="nexMemory.runDiagnostics">Diagnose ausführen</button><button class="btn secondary" data-command="nexMemory.openLog">Protokoll öffnen</button></div>';
 else if(page==='Erweitert')h='<h2>Erweitert</h2>'+boolRow('Benachrichtigungen','nexMemory.notifications.enabled',true)+'<div class="form-grid">'+field('Verbindungs-Timeout','nexMemory.connection.timeout','15000',{type:'number'})+field('Wiederholungsversuche','nexMemory.connection.maxRetries','3',{type:'number'})+'</div>';
-else h='<h2>Über NexMemory</h2><div class="card"><h3>Version 0.3.3</h3><p>Unabhängige VS-Code-Erweiterung für projektbezogene Hindsight-Speicherbanken.</p></div>';
+else h='<h2>Über NexMemory</h2><div class="card"><h3>Version 0.3.4</h3><p>Unabhängige VS-Code-Erweiterung für projektbezogene Hindsight-Speicherbanken.</p></div>';
 document.getElementById('main').innerHTML='<section class="page active">'+h+'</section>';
 bindPage();
 if(page==='Dashboard'&&state)fillDashboard();
@@ -216,6 +245,7 @@ if(page==='Remote-Entwicklung'&&state)fillRemote();
 if(page==='Speicherbanken')loadBanks();
 if(page==='Missionen und Direktiven')loadMission();
 if(page==='Aktivitätsprotokoll')fillActivity();
+if(page==='Cache und Synchronisierung')fillCache();
 }
 function connectionPage(){const p=profiles[0]||{id:'default',name:'Standard',serverUrl:'',apiBasePath:'/v1/default',mcpBasePath:'/mcp',authMethod:'none',timeout:15000,maxRetries:3,enabled:true};return '<h2>Hindsight-Server</h2><div class="form-grid">'+field('Profilname','profile-name',p.name)+'<div></div>'+field('Server-URL','profile-url',p.serverUrl,{hint:'Zum Beispiel http://hindsight:8888'})+field('API-Basispfad','profile-api',p.apiBasePath,{hint:'/v1/default'})+field('MCP-Basispfad','profile-mcp',p.mcpBasePath,{hint:'/mcp'})+field('Timeout (ms)','profile-timeout',p.timeout,{type:'number'})+field('Wiederholungsversuche','profile-retries',p.maxRetries,{type:'number'})+'<div class="field"><label for="profile-auth">Authentifizierung</label><select id="profile-auth"><option value="none" '+(p.authMethod==='none'?'selected':'')+'>Keine Authentifizierung</option><option value="bearer" '+(p.authMethod==='bearer'?'selected':'')+'>Bearer Token</option><option value="api-key" '+(p.authMethod==='api-key'?'selected':'')+'>API-Key Header</option><option value="custom" '+(p.authMethod==='custom'?'selected':'')+'>Benutzerdefinierter Header</option></select></div>'+field('Name des benutzerdefinierten Headers','profile-header',p.customHeaderName||'','')+'</div><div class="actions" style="margin-top:14px"><button class="btn" id="set-key">API-Key hinterlegen</button><button class="btn secondary" id="remove-key">API-Key entfernen</button><button class="btn" id="test-profile">Verbindung testen</button><button class="btn" id="save-profile">Als Profil speichern</button></div><div id="connection-result" class="hint"></div>'}
 function globalPage(){return '<h2>Globales Gedächtnis</h2>'+boolRow('Globales Gedächtnis aktivieren','nexMemory.globalMemory.enabled',state?.globalEnabled??true)+boolRow('Konfiguration vor unbeabsichtigten Änderungen schützen','nexMemory.globalMemory.protected',state?.globalProtected??true)+field('Speicherbank-ID','nexMemory.globalMemory.bankId',state?.globalBankId||'global',{hint:'Standard: global'})+'<p class="hint">Schreibzugriffe auf diese Bank erfordern eine ausdrückliche Bestätigung und werden immer explizit protokolliert.</p>'+'<div class="actions" style="margin-top:14px"><button class="btn" id="load-banks">Speicherbanken laden</button><select id="global-bank"></select></div>'}
@@ -235,6 +265,7 @@ function loadGlobalBanks(){vscode.postMessage({type:'listBanks'})}
 function loadBanks(){vscode.postMessage({type:'listBanks'})}
 function loadMission(){document.getElementById('mission-editor').innerHTML=missionEditor('retain_mission');bindMission('retain_mission')}
 function bindMission(mission){if(mission==='directives')return;const text=document.getElementById('mission-text');if(text)text.oninput=()=>{dirty=true;updateDirty();document.getElementById('mission-count').textContent=text.value.length+' Zeichen'};const selectedBank=()=>document.getElementById('mission-bank')?.value||'';const load=document.getElementById('load-mission');if(load)load.onclick=()=>{const bank=selectedBank();if(!bank){vscode.postMessage({type:'notice',text:'Keine gültige Ziel-Speicherbank ausgewählt.',level:'error'});return}vscode.postMessage({type:'loadMission',bankId:bank,mission});};const save=document.getElementById('save-mission');if(save)save.onclick=()=>{const bank=selectedBank();if(!bank){vscode.postMessage({type:'notice',text:'Keine gültige Ziel-Speicherbank ausgewählt.',level:'error'});return}vscode.postMessage({type:'saveMission',bankId:bank,mission,value:text.value})};const def=document.getElementById('default-mission');if(def)def.onclick=()=>{const templates={retain_mission:'Extrahiere langfristig relevantes Wissen über den Benutzer, seine Arbeitsweisen, technischen Präferenzen, Infrastruktur, Entwicklungsrichtlinien, Sicherheitsanforderungen, Architekturentscheidungen und wiederverwendbare Problemlösungen. Unterscheide bestätigte Fakten, verbindliche Anweisungen und Annahmen. Ignoriere temporäre Aufgaben, irrelevante Inhalte und sensible Zugangsdaten.',observations_mission:'Analysiere gespeicherte Fakten, erkenne langfristige Muster und konsolidierte Zusammenhänge. Erkenne widersprüchliche und veraltete Erkenntnisse. Leite keine allgemeinen Regeln aus einzelnen Ereignissen ab. Formuliere Beobachtungen auf Deutsch.',reflect_mission:'Nutze vorhandenes Wissen für präzise, praxisorientierte und aktuelle Antworten. Berücksichtige Benutzerpräferenzen, Infrastruktur, Sicherheitsrichtlinien und Architekturentscheidungen. Erkenne Widersprüche und erfinde keine fehlenden Informationen.'};text.value=templates[mission];text.oninput();}}
+function fillCache(){const c=state?.cache||{};const status=document.getElementById('cache-status');if(status)status.textContent=c.status+(c.lastSyncAt?' · letzte Synchronisierung '+escapeHtml(c.lastSyncAt):'');const stats=document.getElementById('cache-stats');if(stats)stats.innerHTML=card('Cachegröße',(c.sizeBytes||0)+' Bytes')+card('Speicherbanken',String(c.bankCount||0))+card('Missionen',String(c.missionCount||0))+card('Direktiven',String(c.directiveCount||0))+card('Entwürfe',String(c.draftCount||0))+card('Speicherort',c.root||'Nicht persistent');const sync=document.getElementById('sync-now');if(sync)sync.onclick=()=>vscode.postMessage({type:'syncCache'});const project=document.getElementById('clear-project-cache');if(project)project.onclick=()=>vscode.postMessage({type:'clearCache',scope:'project',bankId:state?.projects?.[0]?.bankId});const global=document.getElementById('clear-global-cache');if(global)global.onclick=()=>vscode.postMessage({type:'clearCache',scope:'global'});const all=document.getElementById('clear-all-cache');if(all)all.onclick=()=>vscode.postMessage({type:'clearCache',scope:'all'})}
 function fillActivity(){const rows=document.getElementById('activity-rows');if(rows)rows.innerHTML=(state?.activity||[]).map(a=>'<tr><td>'+escapeHtml(a.timestamp)+'</td><td>'+escapeHtml(a.event)+'</td><td>'+escapeHtml(a.bankId||'—')+'</td><td>'+escapeHtml(a.operation)+'</td><td>'+escapeHtml(a.success?'Erfolg':'Fehler')+(a.cacheHit?' · Cache':'')+'</td><td>'+escapeHtml(a.responseMs!=null?a.responseMs+' ms':'—')+'</td></tr>').join('')||'<tr><td colspan="6">Keine Aktivität vorhanden</td></tr>';const clear=document.getElementById('clear-activity');if(clear)clear.onclick=()=>vscode.postMessage({type:'command',command:'nexMemory.clearActivity'})}
 function fillDashboard(){const d=document.getElementById('dashboard');d.innerHTML=card('Ausführungsumgebung',state.environment)+card('Remote-Hostname',state.remoteHost)+card('Workspace Trust',state.workspaceTrust?'Vertraut':'Nicht vertraut')+card('Globale Bank',state.globalBankId)+card('Aktives Projekt',state.projects?.[0]?.name||'Kein Workspace')+card('Projektbank',state.projects?.[0]?.bankId||'Nicht zugeordnet')}
 function fillRemote(){const d=document.getElementById('remoteCards');d.innerHTML=card('Ausführung',state.environment)+card('Remote-Hostname',state.remoteHost)+card('Aktives Profil',state.activeId)+card('Globale Bank',state.globalBankId)+card('Projektbank',state.projects?.[0]?.bankId||'Nicht zugeordnet')}

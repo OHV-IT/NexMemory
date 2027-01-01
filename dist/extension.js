@@ -75,7 +75,17 @@ var ConfigurationService = class {
       "security.secretProtection",
       "statusBar.enabled",
       "notifications.enabled",
-      "logging.level"
+      "logging.level",
+      "cache.enabled",
+      "cache.persist",
+      "cache.autoSync",
+      "cache.syncOnStart",
+      "cache.syncOnProjectChange",
+      "cache.syncOnSettings",
+      "cache.backgroundSync",
+      "cache.backgroundIntervalSeconds",
+      "cache.maxAgeDays",
+      "cache.offlineEnabled"
     ]) {
       await this.update(key, void 0);
     }
@@ -134,18 +144,18 @@ var HindsightClient = class {
     }
     return headers;
   }
-  basePath(path3) {
+  basePath(path4) {
     if (!/^https?:\/\//i.test(this.profile.serverUrl)) {
       return "";
     }
     const base = this.profile.apiBasePath.replace(/\/+$/, "") || "/v1/default";
-    return `${this.profile.serverUrl.replace(/\/+$/, "")}${base}${path3.startsWith("/") ? path3 : `/${path3}`}`;
+    return `${this.profile.serverUrl.replace(/\/+$/, "")}${base}${path4.startsWith("/") ? path4 : `/${path4}`}`;
   }
-  async request(path3, init = {}) {
+  async request(path4, init = {}) {
     if (!/^https?:\/\//i.test(this.profile.serverUrl)) {
       return { ok: false, error: "Keine g\xFCltige Server-Adresse konfiguriert" };
     }
-    const url = this.basePath(path3);
+    const url = this.basePath(path4);
     const method = (init.method ?? "GET").toUpperCase();
     this.logger.debug(`Hindsight-Anfrage vorab: ${method} ${url.replace(/\/\/[^/@]+@/g, "//[gesch\xFCtzt]@")}`);
     let requestStructure = "";
@@ -514,6 +524,17 @@ var SettingsPanel = class {
       await this.sendState();
       return;
     }
+    if (request.type === "syncCache") {
+      await this.callbacks.syncCache(request.bankId);
+      await this.sendState();
+      return;
+    }
+    if (request.type === "clearCache") {
+      const scope = message.scope ?? "project";
+      await this.callbacks.clearCache(scope, request.bankId);
+      await this.sendState();
+      return;
+    }
     if (request.type === "saveProfiles" && request.profiles) {
       await this.callbacks.saveProfiles(request.profiles, request.activeId ?? request.profiles[0]?.id ?? "default");
       await this.sendState();
@@ -575,10 +596,12 @@ var SettingsPanel = class {
     }
   }
   async sendState() {
+    if (this.configuration.get("cache.syncOnSettings", true)) void this.callbacks.syncCache();
     const profiles = this.callbacks.getProfiles();
     const activeId = this.configuration.get("activeProfile", "default");
     const projects = this.callbacks.getProjects();
     const activity = this.callbacks.getActivity();
+    const cacheState = await this.callbacks.getCacheState();
     await this.panel?.webview.postMessage({
       type: "state",
       state: {
@@ -586,6 +609,7 @@ var SettingsPanel = class {
         activeId,
         projects,
         activity,
+        cache: cacheState,
         environment: vscode5.env.remoteName ? `Remote: ${vscode5.env.remoteName}` : "Lokal",
         remoteHost: vscode5.env.remoteName ?? "\u2014",
         workspaceTrust: vscode5.workspace.isTrusted,
@@ -608,7 +632,17 @@ var SettingsPanel = class {
         sessionEndEnabled: this.configuration.get("automation.sessionEnd.enabled", true),
         globalTokens: this.configuration.get("automation.context.globalTokens", 1500),
         projectTokens: this.configuration.get("automation.context.projectTokens", 4e3),
-        cacheSeconds: this.configuration.get("automation.context.cacheSeconds", 300)
+        cacheSeconds: this.configuration.get("automation.context.cacheSeconds", 300),
+        cacheEnabled: this.configuration.get("cache.enabled", true),
+        cachePersist: this.configuration.get("cache.persist", true),
+        cacheAutoSync: this.configuration.get("cache.autoSync", true),
+        cacheSyncOnStart: this.configuration.get("cache.syncOnStart", true),
+        cacheSyncOnProjectChange: this.configuration.get("cache.syncOnProjectChange", true),
+        cacheSyncOnSettings: this.configuration.get("cache.syncOnSettings", true),
+        cacheBackgroundSync: this.configuration.get("cache.backgroundSync", true),
+        cacheOffline: this.configuration.get("cache.offlineEnabled", true),
+        cacheInterval: this.configuration.get("cache.backgroundIntervalSeconds", 300),
+        cacheMaxAge: this.configuration.get("cache.maxAgeDays", 30)
       }
     });
   }
@@ -627,7 +661,7 @@ const groups=[
 ['GED\xC4CHTNIS',['Globales Ged\xE4chtnis','Projektged\xE4chtnis','Speicherbanken','Missionen und Direktiven','Vorlagen']],
 ['INTEGRATION',['MCP-Server','Agentenanweisungen','Automatisierung']],
 ['GED\xC4CHTNISAUTOMATISIERUNG',['Automatisierung Allgemein','Automatisches Abrufen','Automatisches Speichern','Agent Hooks','Ged\xE4chtnisanweisungen','Kontextbudget','Aktivit\xE4tsprotokoll']],
-['SYSTEM',['Allgemein','Sicherheit','Diagnose','Erweitert','\xDCber NexMemory']]
+['SYSTEM',['Allgemein','Cache und Synchronisierung','Sicherheit','Diagnose','Erweitert','\xDCber NexMemory']]
 ];
 function escapeHtml(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function field(label,key,value,options={}){const type=options.type||'text';return '<div class="field"><label for="'+escapeHtml(key)+'">'+escapeHtml(label)+'</label>'+('<textarea'?(type==='textarea'?'<textarea id="'+escapeHtml(key)+'" data-key="'+escapeHtml(key)+'">'+escapeHtml(value||'')+'</textarea>':'<input id="'+escapeHtml(key)+'" data-key="'+escapeHtml(key)+'" type="'+escapeHtml(type)+'" value="'+escapeHtml(value||'')+'">'):'')+(options.hint?'<span class="hint">'+escapeHtml(options.hint)+'</span>':'')+'</div>'}
@@ -662,10 +696,11 @@ else if(page==='Ged\xE4chtnisanweisungen')h='<h2>Agentenanweisungen</h2><div cla
 else if(page==='Kontextbudget')h='<h2>Kontextbudget</h2><div class="form-grid">'+field('Globales Ged\xE4chtnis (Tokens)','nexMemory.automation.context.globalTokens',state?.globalTokens||1500,{type:'number',hint:'Standard: 1500'})+field('Projektged\xE4chtnis (Tokens)','nexMemory.automation.context.projectTokens',state?.projectTokens||4000,{type:'number',hint:'Standard: 4000'})+field('Cache-Dauer (Sekunden)','nexMemory.automation.context.cacheSeconds',state?.cacheSeconds||300,{type:'number',hint:'Standard: 300'})+'</div>';
 else if(page==='Aktivit\xE4tsprotokoll')h='<h2>Aktivit\xE4tsprotokoll</h2><table><thead><tr><th>Zeit</th><th>Ereignis</th><th>Bank</th><th>Operation</th><th>Status</th><th>Antwortzeit</th></tr></thead><tbody id="activity-rows"></tbody></table><div class="actions" style="margin-top:12px"><button class="btn secondary" id="clear-activity">Protokoll leeren</button></div>';
 else if(page==='Allgemein')h='<h2>Allgemein</h2>'+boolRow('Erweiterung aktiviert','nexMemory.enabled',state?.enabled??true)+'<div class="form-grid">'+field('Ausgabesprache','nexMemory.memory.language','de',{hint:'Standard: Deutsch'})+'<div></div></div>';
+else if(page==='Cache und Synchronisierung')h='<h2>Cache und Synchronisierung</h2><div class="card"><h3>Synchronisationsstatus</h3><div id="cache-status">Wird geladen\u2026</div></div><h3 style="margin-top:16px">Allgemein</h3>'+boolRow('Lokalen Cache aktivieren','nexMemory.cache.enabled',state?.cacheEnabled??true)+boolRow('Cache nach Neustart behalten','nexMemory.cache.persist',state?.cachePersist??true)+boolRow('Offline-Modus aktivieren','nexMemory.cache.offlineEnabled',state?.cacheOffline??true)+boolRow('Hintergrundsynchronisierung aktivieren','nexMemory.cache.backgroundSync',state?.cacheBackgroundSync??true)+'<h3>Synchronisierung</h3>'+boolRow('Beim Start aktualisieren','nexMemory.cache.syncOnStart',state?.cacheSyncOnStart??true)+boolRow('Beim Projektwechsel aktualisieren','nexMemory.cache.syncOnProjectChange',state?.cacheSyncOnProjectChange??true)+boolRow('Beim \xD6ffnen der Einstellungen aktualisieren','nexMemory.cache.syncOnSettings',state?.cacheSyncOnSettings??true)+boolRow('Automatische Synchronisierung','nexMemory.cache.autoSync',state?.cacheAutoSync??true)+'<div class="form-grid">'+field('Aktualisierungsintervall (Sekunden)','nexMemory.cache.backgroundIntervalSeconds',state?.cacheInterval||300,{type:'number'})+field('Maximales Cache-Alter (Tage)','nexMemory.cache.maxAgeDays',state?.cacheMaxAge||30,{type:'number'})+'</div><h3 style="margin-top:16px">Speicherinformationen</h3><div class="grid" id="cache-stats"></div><div class="actions" style="margin-top:14px"><button class="btn" id="sync-now">Jetzt synchronisieren</button><button class="btn secondary" id="clear-project-cache">Projektcache leeren</button><button class="btn secondary" id="clear-global-cache">Globalen Cache leeren</button><button class="btn secondary" id="clear-all-cache">Gesamten Cache leeren</button></div>';
 else if(page==='Sicherheit')h='<h2>Sicherheit</h2>'+boolRow('Workspace Trust erforderlich','nexMemory.security.requireWorkspaceTrust',state?.requireTrust??true)+boolRow('Geheimnisschutz','nexMemory.security.secretProtection',true)+'<p class="hint">API-Keys werden ausschlie\xDFlich in SecretStorage gespeichert.</p>';
 else if(page==='Diagnose')h='<h2>Diagnose</h2><div class="actions"><button class="btn" data-command="nexMemory.runDiagnostics">Diagnose ausf\xFChren</button><button class="btn secondary" data-command="nexMemory.openLog">Protokoll \xF6ffnen</button></div>';
 else if(page==='Erweitert')h='<h2>Erweitert</h2>'+boolRow('Benachrichtigungen','nexMemory.notifications.enabled',true)+'<div class="form-grid">'+field('Verbindungs-Timeout','nexMemory.connection.timeout','15000',{type:'number'})+field('Wiederholungsversuche','nexMemory.connection.maxRetries','3',{type:'number'})+'</div>';
-else h='<h2>\xDCber NexMemory</h2><div class="card"><h3>Version 0.3.3</h3><p>Unabh\xE4ngige VS-Code-Erweiterung f\xFCr projektbezogene Hindsight-Speicherbanken.</p></div>';
+else h='<h2>\xDCber NexMemory</h2><div class="card"><h3>Version 0.3.4</h3><p>Unabh\xE4ngige VS-Code-Erweiterung f\xFCr projektbezogene Hindsight-Speicherbanken.</p></div>';
 document.getElementById('main').innerHTML='<section class="page active">'+h+'</section>';
 bindPage();
 if(page==='Dashboard'&&state)fillDashboard();
@@ -673,6 +708,7 @@ if(page==='Remote-Entwicklung'&&state)fillRemote();
 if(page==='Speicherbanken')loadBanks();
 if(page==='Missionen und Direktiven')loadMission();
 if(page==='Aktivit\xE4tsprotokoll')fillActivity();
+if(page==='Cache und Synchronisierung')fillCache();
 }
 function connectionPage(){const p=profiles[0]||{id:'default',name:'Standard',serverUrl:'',apiBasePath:'/v1/default',mcpBasePath:'/mcp',authMethod:'none',timeout:15000,maxRetries:3,enabled:true};return '<h2>Hindsight-Server</h2><div class="form-grid">'+field('Profilname','profile-name',p.name)+'<div></div>'+field('Server-URL','profile-url',p.serverUrl,{hint:'Zum Beispiel http://hindsight:8888'})+field('API-Basispfad','profile-api',p.apiBasePath,{hint:'/v1/default'})+field('MCP-Basispfad','profile-mcp',p.mcpBasePath,{hint:'/mcp'})+field('Timeout (ms)','profile-timeout',p.timeout,{type:'number'})+field('Wiederholungsversuche','profile-retries',p.maxRetries,{type:'number'})+'<div class="field"><label for="profile-auth">Authentifizierung</label><select id="profile-auth"><option value="none" '+(p.authMethod==='none'?'selected':'')+'>Keine Authentifizierung</option><option value="bearer" '+(p.authMethod==='bearer'?'selected':'')+'>Bearer Token</option><option value="api-key" '+(p.authMethod==='api-key'?'selected':'')+'>API-Key Header</option><option value="custom" '+(p.authMethod==='custom'?'selected':'')+'>Benutzerdefinierter Header</option></select></div>'+field('Name des benutzerdefinierten Headers','profile-header',p.customHeaderName||'','')+'</div><div class="actions" style="margin-top:14px"><button class="btn" id="set-key">API-Key hinterlegen</button><button class="btn secondary" id="remove-key">API-Key entfernen</button><button class="btn" id="test-profile">Verbindung testen</button><button class="btn" id="save-profile">Als Profil speichern</button></div><div id="connection-result" class="hint"></div>'}
 function globalPage(){return '<h2>Globales Ged\xE4chtnis</h2>'+boolRow('Globales Ged\xE4chtnis aktivieren','nexMemory.globalMemory.enabled',state?.globalEnabled??true)+boolRow('Konfiguration vor unbeabsichtigten \xC4nderungen sch\xFCtzen','nexMemory.globalMemory.protected',state?.globalProtected??true)+field('Speicherbank-ID','nexMemory.globalMemory.bankId',state?.globalBankId||'global',{hint:'Standard: global'})+'<p class="hint">Schreibzugriffe auf diese Bank erfordern eine ausdr\xFCckliche Best\xE4tigung und werden immer explizit protokolliert.</p>'+'<div class="actions" style="margin-top:14px"><button class="btn" id="load-banks">Speicherbanken laden</button><select id="global-bank"></select></div>'}
@@ -692,6 +728,7 @@ function loadGlobalBanks(){vscode.postMessage({type:'listBanks'})}
 function loadBanks(){vscode.postMessage({type:'listBanks'})}
 function loadMission(){document.getElementById('mission-editor').innerHTML=missionEditor('retain_mission');bindMission('retain_mission')}
 function bindMission(mission){if(mission==='directives')return;const text=document.getElementById('mission-text');if(text)text.oninput=()=>{dirty=true;updateDirty();document.getElementById('mission-count').textContent=text.value.length+' Zeichen'};const selectedBank=()=>document.getElementById('mission-bank')?.value||'';const load=document.getElementById('load-mission');if(load)load.onclick=()=>{const bank=selectedBank();if(!bank){vscode.postMessage({type:'notice',text:'Keine g\xFCltige Ziel-Speicherbank ausgew\xE4hlt.',level:'error'});return}vscode.postMessage({type:'loadMission',bankId:bank,mission});};const save=document.getElementById('save-mission');if(save)save.onclick=()=>{const bank=selectedBank();if(!bank){vscode.postMessage({type:'notice',text:'Keine g\xFCltige Ziel-Speicherbank ausgew\xE4hlt.',level:'error'});return}vscode.postMessage({type:'saveMission',bankId:bank,mission,value:text.value})};const def=document.getElementById('default-mission');if(def)def.onclick=()=>{const templates={retain_mission:'Extrahiere langfristig relevantes Wissen \xFCber den Benutzer, seine Arbeitsweisen, technischen Pr\xE4ferenzen, Infrastruktur, Entwicklungsrichtlinien, Sicherheitsanforderungen, Architekturentscheidungen und wiederverwendbare Probleml\xF6sungen. Unterscheide best\xE4tigte Fakten, verbindliche Anweisungen und Annahmen. Ignoriere tempor\xE4re Aufgaben, irrelevante Inhalte und sensible Zugangsdaten.',observations_mission:'Analysiere gespeicherte Fakten, erkenne langfristige Muster und konsolidierte Zusammenh\xE4nge. Erkenne widerspr\xFCchliche und veraltete Erkenntnisse. Leite keine allgemeinen Regeln aus einzelnen Ereignissen ab. Formuliere Beobachtungen auf Deutsch.',reflect_mission:'Nutze vorhandenes Wissen f\xFCr pr\xE4zise, praxisorientierte und aktuelle Antworten. Ber\xFCcksichtige Benutzerpr\xE4ferenzen, Infrastruktur, Sicherheitsrichtlinien und Architekturentscheidungen. Erkenne Widerspr\xFCche und erfinde keine fehlenden Informationen.'};text.value=templates[mission];text.oninput();}}
+function fillCache(){const c=state?.cache||{};const status=document.getElementById('cache-status');if(status)status.textContent=c.status+(c.lastSyncAt?' \xB7 letzte Synchronisierung '+escapeHtml(c.lastSyncAt):'');const stats=document.getElementById('cache-stats');if(stats)stats.innerHTML=card('Cachegr\xF6\xDFe',(c.sizeBytes||0)+' Bytes')+card('Speicherbanken',String(c.bankCount||0))+card('Missionen',String(c.missionCount||0))+card('Direktiven',String(c.directiveCount||0))+card('Entw\xFCrfe',String(c.draftCount||0))+card('Speicherort',c.root||'Nicht persistent');const sync=document.getElementById('sync-now');if(sync)sync.onclick=()=>vscode.postMessage({type:'syncCache'});const project=document.getElementById('clear-project-cache');if(project)project.onclick=()=>vscode.postMessage({type:'clearCache',scope:'project',bankId:state?.projects?.[0]?.bankId});const global=document.getElementById('clear-global-cache');if(global)global.onclick=()=>vscode.postMessage({type:'clearCache',scope:'global'});const all=document.getElementById('clear-all-cache');if(all)all.onclick=()=>vscode.postMessage({type:'clearCache',scope:'all'})}
 function fillActivity(){const rows=document.getElementById('activity-rows');if(rows)rows.innerHTML=(state?.activity||[]).map(a=>'<tr><td>'+escapeHtml(a.timestamp)+'</td><td>'+escapeHtml(a.event)+'</td><td>'+escapeHtml(a.bankId||'\u2014')+'</td><td>'+escapeHtml(a.operation)+'</td><td>'+escapeHtml(a.success?'Erfolg':'Fehler')+(a.cacheHit?' \xB7 Cache':'')+'</td><td>'+escapeHtml(a.responseMs!=null?a.responseMs+' ms':'\u2014')+'</td></tr>').join('')||'<tr><td colspan="6">Keine Aktivit\xE4t vorhanden</td></tr>';const clear=document.getElementById('clear-activity');if(clear)clear.onclick=()=>vscode.postMessage({type:'command',command:'nexMemory.clearActivity'})}
 function fillDashboard(){const d=document.getElementById('dashboard');d.innerHTML=card('Ausf\xFChrungsumgebung',state.environment)+card('Remote-Hostname',state.remoteHost)+card('Workspace Trust',state.workspaceTrust?'Vertraut':'Nicht vertraut')+card('Globale Bank',state.globalBankId)+card('Aktives Projekt',state.projects?.[0]?.name||'Kein Workspace')+card('Projektbank',state.projects?.[0]?.bankId||'Nicht zugeordnet')}
 function fillRemote(){const d=document.getElementById('remoteCards');d.innerHTML=card('Ausf\xFChrung',state.environment)+card('Remote-Hostname',state.remoteHost)+card('Aktives Profil',state.activeId)+card('Globale Bank',state.globalBankId)+card('Projektbank',state.projects?.[0]?.bankId||'Nicht zugeordnet')}
@@ -921,6 +958,147 @@ Einschrankung wahrheitsgemass melden.
   }
 };
 
+// src/cache/CacheService.ts
+var fs2 = __toESM(require("node:fs"));
+var path3 = __toESM(require("node:path"));
+var CacheService = class {
+  constructor(context) {
+    this.context = context;
+    this.root = context.globalStorageUri?.fsPath ? path3.join(context.globalStorageUri.fsPath, "nexmemory-cache") : "";
+    this.filePath = this.root ? path3.join(this.root, "cache-v1.json") : "";
+  }
+  context;
+  file;
+  root;
+  filePath;
+  inFlight = /* @__PURE__ */ new Map();
+  normalizeServer(serverUrl) {
+    return serverUrl.trim().replace(/\/+$/, "").toLowerCase();
+  }
+  async load() {
+    if (!this.file && this.filePath) {
+      try {
+        const raw = await fs2.promises.readFile(this.filePath, "utf8");
+        const parsed = JSON.parse(raw);
+        if (parsed.schema === 1 && parsed.entries && typeof parsed.entries === "object") {
+          this.file = {
+            schema: 1,
+            entries: parsed.entries,
+            drafts: parsed.drafts && typeof parsed.drafts === "object" ? parsed.drafts : {},
+            lastSyncAt: typeof parsed.lastSyncAt === "string" ? parsed.lastSyncAt : void 0
+          };
+        } else {
+          this.file = { schema: 1, entries: {}, drafts: {} };
+        }
+      } catch {
+        this.file = { schema: 1, entries: {}, drafts: {} };
+      }
+    }
+    if (!this.file) this.file = { schema: 1, entries: {}, drafts: {} };
+  }
+  key(profileId, server, tenant, bankId, type) {
+    return [profileId, this.normalizeServer(server), tenant || "default", bankId || "none", type].join("|");
+  }
+  get(profileId, server, bankId, type, tenant = "default") {
+    return this.file?.entries[this.key(profileId, server, tenant, bankId, type)];
+  }
+  async set(profileId, server, bankId, type, value, tenant = "default") {
+    await this.load();
+    this.file.entries[this.key(profileId, server, tenant, bankId, type)] = {
+      profileId,
+      server: this.normalizeServer(server),
+      tenant,
+      bankId,
+      type,
+      value,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    await this.persist();
+  }
+  async setLastSync(timestamp = (/* @__PURE__ */ new Date()).toISOString()) {
+    await this.load();
+    this.file.lastSyncAt = timestamp;
+    await this.persist();
+  }
+  async getDraft(profileId, server, bankId, mission, tenant = "default") {
+    await this.load();
+    return this.file.drafts[this.key(profileId, server, tenant, bankId, `draft:${mission}`)];
+  }
+  async setDraft(profileId, server, bankId, mission, value, tenant = "default") {
+    await this.load();
+    this.file.drafts[this.key(profileId, server, tenant, bankId, `draft:${mission}`)] = {
+      profileId,
+      server: this.normalizeServer(server),
+      tenant,
+      bankId,
+      mission,
+      value,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    await this.persist();
+  }
+  async removeDraft(profileId, server, bankId, mission, tenant = "default") {
+    await this.load();
+    delete this.file.drafts[this.key(profileId, server, tenant, bankId, `draft:${mission}`)];
+    await this.persist();
+  }
+  async inFlightOr(id, work) {
+    const existing = this.inFlight.get(id);
+    if (existing) return existing;
+    const promise = work().finally(() => {
+      this.inFlight.delete(id);
+    });
+    this.inFlight.set(id, promise);
+    return promise;
+  }
+  async stats() {
+    await this.load();
+    const entries = Object.values(this.file?.entries ?? {});
+    const banks = new Set(entries.filter((entry) => entry.bankId).map((entry) => `${entry.profileId}|${entry.server}|${entry.bankId}`));
+    let sizeBytes = 0;
+    if (this.filePath) {
+      try {
+        sizeBytes = (await fs2.promises.stat(this.filePath)).size;
+      } catch {
+      }
+    }
+    return {
+      entryCount: entries.length,
+      bankCount: banks.size,
+      missionCount: entries.filter((entry) => entry.type === "missions").length,
+      directiveCount: entries.filter((entry) => entry.type === "directives").length,
+      draftCount: Object.keys(this.file?.drafts ?? {}).length,
+      lastSyncAt: this.file?.lastSyncAt,
+      sizeBytes,
+      root: this.root
+    };
+  }
+  async clearScope(profileId, server, bankId, tenant = "default") {
+    await this.load();
+    for (const [key, entry] of Object.entries(this.file.entries)) {
+      if (entry.profileId === profileId && entry.server === this.normalizeServer(server) && entry.tenant === tenant && (!bankId || entry.bankId === bankId)) {
+        delete this.file.entries[key];
+      }
+    }
+    await this.persist();
+  }
+  async clearAll() {
+    await this.load();
+    this.file = { schema: 1, entries: {}, drafts: this.file?.drafts ?? {} };
+    await this.persist();
+  }
+  async clearRebuild() {
+    await this.clearAll();
+  }
+  async persist() {
+    if (!this.filePath) return;
+    await fs2.promises.mkdir(this.root, { recursive: true });
+    const temp = `${this.filePath}.${process.pid}.tmp`;
+    await fs2.promises.writeFile(temp, JSON.stringify(this.file, null, 2), { encoding: "utf8", mode: 384 });
+    await fs2.promises.rename(temp, this.filePath);
+  }
+};
+
 // src/core/ExtensionController.ts
 var ExtensionController = class {
   constructor(context) {
@@ -931,6 +1109,7 @@ var ExtensionController = class {
     this.detector = new ProjectDetector(this.logger);
     this.mcpProvider = new McpDefinitionProvider();
     this.activity = new ActivityLog(context);
+    this.cache = new CacheService(context);
     this.hookBridge = new HookBridge({
       sessionStart: () => this.prepareSessionContext(),
       userPromptSubmitted: (prompt) => this.preparePromptRecall(prompt),
@@ -952,6 +1131,9 @@ var ExtensionController = class {
       saveMission: (bankId, mission, value) => this.saveMission(bankId, mission, value),
       getProjects: () => this.projects,
       getActivity: () => this.activity.getAll(),
+      getCacheState: () => this.getCacheState(),
+      syncCache: (bankId) => this.syncCache(bankId),
+      clearCache: (scope, bankId) => this.clearCache(scope, bankId),
       refresh: () => this.initialize()
     });
   }
@@ -981,7 +1163,11 @@ var ExtensionController = class {
   recallCache = /* @__PURE__ */ new Map();
   recallCount = 0;
   retainCount = 0;
+  cache;
+  syncTimer;
+  cacheOffline = false;
   async start() {
+    await this.cache.load();
     const shared = this.context.globalState.get(this.profileKey);
     const legacy = this.context.workspaceState.get(this.profileKey);
     this.profiles = shared ?? legacy ?? [this.defaultProfile()];
@@ -993,8 +1179,9 @@ var ExtensionController = class {
     this.watchGit();
     this.statusBar.setState(this.configuration.get("enabled", true) ? "Verbinde" : "Deaktiviert", this.configuration.get("enabled", true) ? "sync~spin" : "circle-slash");
     await this.registerMcp();
-    await this.startHookAutomation();
     await this.initialize();
+    this.startCacheSyncTimer();
+    if (this.configuration.get("cache.syncOnStart", true)) await this.syncCache();
   }
   getProfiles() {
     return this.profiles;
@@ -1028,15 +1215,37 @@ var ExtensionController = class {
   async listBanks(profileId) {
     const profile = profileId ? this.profiles.find((item) => item.id === profileId) : this.activeProfile();
     if (!profile) return [];
+    const cached = this.cache.get(profile.id, profile.serverUrl, "", "banks");
+    if (cached?.value) {
+      void this.syncCache();
+      return cached.value;
+    }
     const result = await new HindsightClient(profile, this.secrets, this.logger).listBanks();
-    return result.ok ? result.data ?? [] : [];
+    if (result.ok) {
+      await this.cache.set(profile.id, profile.serverUrl, "", "banks", result.data ?? []);
+      return result.data ?? [];
+    }
+    return [];
   }
   async loadMission(bankId, mission) {
     if (!bankId?.trim()) throw new Error("Keine Ziel-Speicherbank f\xFCr das Laden ausgew\xE4hlt");
     const profile = this.activeProfile();
     if (!profile) throw new Error("Kein aktives Verbindungsprofil");
-    const result = await new HindsightClient(profile, this.secrets, this.logger).getBankConfig(bankId);
-    if (!result.ok || !result.data) return "";
+    const cached = this.cache.get(profile.id, profile.serverUrl, bankId, "missions");
+    const cachedMissions = cached?.value;
+    const cachedValue = cachedMissions?.[mission];
+    const refresh = this.cache.inFlightOr(`mission:${profile.id}:${profile.serverUrl}:${bankId}`, async () => {
+      const result2 = await new HindsightClient(profile, this.secrets, this.logger).getBankConfig(bankId);
+      if (result2.ok && result2.data) {
+        await this.cache.set(profile.id, profile.serverUrl, bankId, "missions", result2.data.config ?? {});
+        await this.cache.setLastSync();
+      }
+      return result2;
+    });
+    if (typeof cachedValue === "string") return cachedValue;
+    const result = await refresh;
+    if (!result.ok || !result.data) throw new Error(`Server nicht erreichbar oder Konfiguration nicht geladen: ${result.error ?? "Unbekannt"}`);
+    await this.cache.set(profile.id, profile.serverUrl, bankId, "missions", result.data.config ?? {});
     const value = result.data.config?.[mission] ?? result.data.overrides?.[mission];
     return typeof value === "string" ? value : "";
   }
@@ -1057,9 +1266,26 @@ var ExtensionController = class {
       throw new Error(`Die Projekt-Speicherbank darf nicht der globalen Speicherbank "${globalId}" entsprechen`);
     }
     const client = new HindsightClient(profile, this.secrets, this.logger);
-    const before = await client.getBankConfig(bankId);
+    const cached = this.cache.get(profile.id, profile.serverUrl, bankId, "missions");
+    const cachedMissions = cached?.value;
+    let before;
+    try {
+      before = await client.getBankConfig(bankId);
+    } catch (error) {
+      await this.cache.setDraft(profile.id, profile.serverUrl, bankId, mission, value);
+      throw new Error(`Offline: \xC4nderung wurde lokal als Entwurf gespeichert. ${error instanceof Error ? error.message : ""}`);
+    }
+    if (!before.ok) {
+      await this.cache.setDraft(profile.id, profile.serverUrl, bankId, mission, value);
+      throw new Error(`Offline: \xC4nderung wurde lokal als Entwurf gespeichert. ${before.error ?? "Server nicht erreichbar"}`);
+    }
     if (!before.ok || !before.data) {
       throw new Error(`Konfiguration konnte nicht geladen werden: ${before.error ?? "Unbekannter Fehler"}`);
+    }
+    const serverValue = before.data.config?.[mission];
+    if (cachedMissions && typeof serverValue === "string" && typeof cachedMissions[mission] === "string" && cachedMissions[mission] !== serverValue) {
+      await this.cache.setDraft(profile.id, profile.serverUrl, bankId, mission, value);
+      throw new Error(`Synchronisierungskonflikt: Server und lokaler Stand unterscheiden sich f\xFCr ${mission}. Serverversion oder lokale \xC4nderung kann in der Webview verglichen werden.`);
     }
     await this.createConfigBackup(profile, bankId, before.data);
     const current = before.data.config?.[mission];
@@ -1081,6 +1307,71 @@ var ExtensionController = class {
     if (!after.ok || after.data?.config?.[mission] !== value) {
       throw new Error("PATCH war erfolgreich, aber die Mission konnte danach nicht mit dem gespeicherten Wert verifiziert werden.");
     }
+    await this.cache.set(profile.id, profile.serverUrl, bankId, "missions", after.data.config ?? {});
+    await this.cache.removeDraft(profile.id, profile.serverUrl, bankId, mission);
+    await this.cache.setLastSync();
+  }
+  async getCacheState() {
+    const stats = await this.cache.stats();
+    return {
+      ...stats,
+      offline: this.cacheOffline,
+      status: this.cacheOffline ? "Offline \xB7 letzter Cachestand" : "Synchronisiert",
+      maxAgeDays: this.configuration.get("cache.maxAgeDays", 30),
+      nextSyncAt: this.syncTimer ? new Date(Date.now() + this.configuration.get("cache.backgroundIntervalSeconds", 300) * 1e3).toISOString() : void 0
+    };
+  }
+  async syncCache(bankId) {
+    if (!this.configuration.get("cache.enabled", true)) return;
+    if (!this.configuration.get("cache.autoSync", true)) return;
+    const profile = this.activeProfile();
+    if (!profile) return;
+    await this.cache.inFlightOr(`sync:${profile.id}:${profile.serverUrl}:${bankId ?? "all"}`, async () => {
+      const client = new HindsightClient(profile, this.secrets, this.logger);
+      const banks = await client.listBanks();
+      if (banks.ok) await this.cache.set(profile.id, profile.serverUrl, "", "banks", banks.data ?? []);
+      if (!banks.ok) this.cacheOffline = true;
+      const version = await client.getVersion();
+      if (version.ok) await this.cache.set(profile.id, profile.serverUrl, "", "capabilities", version.data);
+      const targets = bankId ? [bankId] : [.../* @__PURE__ */ new Set([
+        this.configuration.get("globalMemory.bankId", "global"),
+        ...this.projects.map((project) => project.bankId).filter((id) => Boolean(id))
+      ])];
+      for (const target of targets) {
+        if (!target) continue;
+        if (target === this.configuration.get("globalMemory.bankId", "global") && this.projects.some((project) => project.bankId === target)) continue;
+        const config = await client.getBankConfig(target);
+        if (config.ok && config.data) {
+          await this.cache.set(profile.id, profile.serverUrl, target, "missions", config.data.config ?? {});
+          await this.cache.set(profile.id, profile.serverUrl, target, "config", config.data);
+          this.cacheOffline = false;
+        } else {
+          this.cacheOffline = true;
+        }
+      }
+      if (banks.ok || version.ok) await this.cache.setLastSync();
+    });
+  }
+  async clearCache(scope, bankId) {
+    const profile = this.activeProfile();
+    if (!profile) return;
+    if (scope === "all") {
+      await this.cache.clearAll();
+      return;
+    }
+    if (scope === "project") {
+      await this.cache.clearScope(profile.id, profile.serverUrl, bankId);
+      return;
+    }
+    await this.cache.clearScope(profile.id, profile.serverUrl, this.configuration.get("globalMemory.bankId", "global"));
+  }
+  startCacheSyncTimer() {
+    if (this.syncTimer) clearInterval(this.syncTimer);
+    if (!this.configuration.get("cache.backgroundSync", true)) return;
+    const seconds = this.configuration.get("cache.backgroundIntervalSeconds", 300);
+    this.syncTimer = setInterval(() => {
+      if (vscode7.workspace.workspaceFolders?.length) void this.syncCache();
+    }, Math.max(30, seconds) * 1e3);
   }
   getConfigBackups(bankId) {
     const all = this.context.globalState.get(this.backupKey) ?? [];
@@ -1179,6 +1470,7 @@ var ExtensionController = class {
     const error = await this.ensureProjectBanks();
     await this.registerGlobalMemory();
     this.mcpProvider.setState(this.profiles, this.projects);
+    if (this.configuration.get("cache.syncOnProjectChange", true)) await this.syncCache(this.projects[0]?.bankId);
     if (error) {
       this.statusBar.setState("Fehler", "warning", error);
       this.logger.warn(error);
@@ -1573,6 +1865,7 @@ ${this.truncateForTokens(project.text, this.configuration.get("automation.contex
   }
   dispose() {
     if (this.gitTimer) clearTimeout(this.gitTimer);
+    if (this.syncTimer) clearInterval(this.syncTimer);
     for (const watcher of this.gitWatchers) watcher.dispose();
     for (const disposable of this.disposables) disposable.dispose();
     this.statusBar.dispose();

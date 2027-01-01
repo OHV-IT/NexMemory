@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.4
+
+- Zentraler persistenter Cache unter VS-Code-`globalStorageUri`, getrennt nach Profil, Server, Mandant und Speicherbank.
+- Stale-While-Revalidate für Speicherbanken und Missionen sowie zusammengefasste identische Synchronisationsanfragen.
+- Offline-Lokalentwürfe, Konfliktabbruch und serverseitige Erfolgverifikation vor Cache-Aktualisierung.
+- Konfigurierbare Cache-/Synchronisationsoptionen und Einstellungsseite „System → Cache und Synchronisierung“.
+- Hintergrund-Synchronisierung liest ausschließlich Serverdaten und führt keine automatischen Konfigurationsschreibvorgänge aus.
+
 ## 0.3.3
 
 - Kritischer Schreibschutz für die globale Hindsight-Speicherbank implementiert.

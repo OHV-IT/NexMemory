@@ -11,6 +11,7 @@ import { StatusBarManager } from '../ui/StatusBarManager';
 import { ActivityLog, ActivityEntry } from '../diagnostics/ActivityLog';
 import { HookBridge } from '../hooks/HookBridge';
 import { HookInstaller } from '../hooks/HookInstaller';
+import { CacheService } from '../cache/CacheService';
 
 interface BankConfigBackup {
   id: string;
@@ -49,6 +50,9 @@ export class ExtensionController {
   private readonly recallCache = new Map<string, { expires: number; text: string }>();
   private recallCount = 0;
   private retainCount = 0;
+  private readonly cache: CacheService;
+  private syncTimer: ReturnType<typeof setInterval> | undefined;
+  private cacheOffline = false;
 
   constructor(
     private readonly context: vscode.ExtensionContext
@@ -59,6 +63,7 @@ export class ExtensionController {
     this.detector = new ProjectDetector(this.logger);
     this.mcpProvider = new McpDefinitionProvider();
     this.activity = new ActivityLog(context);
+    this.cache = new CacheService(context);
     this.hookBridge = new HookBridge({
       sessionStart: () => this.prepareSessionContext(),
       userPromptSubmitted: (prompt) => this.preparePromptRecall(prompt),
@@ -80,11 +85,15 @@ export class ExtensionController {
       saveMission: (bankId, mission, value) => this.saveMission(bankId, mission, value),
       getProjects: () => this.projects,
       getActivity: () => this.activity.getAll(),
+      getCacheState: () => this.getCacheState(),
+      syncCache: (bankId?) => this.syncCache(bankId),
+      clearCache: (scope, bankId?) => this.clearCache(scope, bankId),
       refresh: () => this.initialize()
     });
   }
 
   async start(): Promise<void> {
+    await this.cache.load();
     const shared = this.context.globalState.get<ConnectionProfile[]>(this.profileKey);
     const legacy = this.context.workspaceState.get<ConnectionProfile[]>(this.profileKey);
     this.profiles = shared ?? legacy ?? [this.defaultProfile()];
@@ -96,8 +105,10 @@ export class ExtensionController {
     this.watchGit();
     this.statusBar.setState(this.configuration.get<boolean>('enabled', true) ? 'Verbinde' : 'Deaktiviert', this.configuration.get<boolean>('enabled', true) ? 'sync~spin' : 'circle-slash');
     await this.registerMcp();
-    await this.startHookAutomation();
+    // Hook-Dateien werden nur über die explizite Aktion „Agent-Hooks installieren“ angelegt.
     await this.initialize();
+    this.startCacheSyncTimer();
+    if (this.configuration.get<boolean>('cache.syncOnStart', true)) await this.syncCache();
   }
 
   getProfiles(): ConnectionProfile[] {
@@ -138,16 +149,38 @@ export class ExtensionController {
   async listBanks(profileId?: string): Promise<unknown[]> {
     const profile = profileId ? this.profiles.find((item) => item.id === profileId) : this.activeProfile();
     if (!profile) return [];
+    const cached = this.cache.get(profile.id, profile.serverUrl, '', 'banks');
+    if (cached?.value) {
+      void this.syncCache();
+      return cached.value as unknown[];
+    }
     const result = await new HindsightClient(profile, this.secrets, this.logger).listBanks();
-    return result.ok ? result.data ?? [] : [];
+    if (result.ok) {
+      await this.cache.set(profile.id, profile.serverUrl, '', 'banks', result.data ?? []);
+      return result.data ?? [];
+    }
+    return [];
   }
 
   async loadMission(bankId: string, mission: 'retain_mission' | 'observations_mission' | 'reflect_mission'): Promise<string> {
     if (!bankId?.trim()) throw new Error('Keine Ziel-Speicherbank für das Laden ausgewählt');
     const profile = this.activeProfile();
     if (!profile) throw new Error('Kein aktives Verbindungsprofil');
-    const result = await new HindsightClient(profile, this.secrets, this.logger).getBankConfig(bankId);
-    if (!result.ok || !result.data) return '';
+    const cached = this.cache.get(profile.id, profile.serverUrl, bankId, 'missions');
+    const cachedMissions = cached?.value as Record<string, unknown> | undefined;
+    const cachedValue = cachedMissions?.[mission];
+    const refresh = this.cache.inFlightOr(`mission:${profile.id}:${profile.serverUrl}:${bankId}`, async () => {
+      const result = await new HindsightClient(profile, this.secrets, this.logger).getBankConfig(bankId);
+      if (result.ok && result.data) {
+        await this.cache.set(profile.id, profile.serverUrl, bankId, 'missions', result.data.config ?? {});
+        await this.cache.setLastSync();
+      }
+      return result;
+    });
+    if (typeof cachedValue === 'string') return cachedValue;
+    const result = await refresh;
+    if (!result.ok || !result.data) throw new Error(`Server nicht erreichbar oder Konfiguration nicht geladen: ${result.error ?? 'Unbekannt'}`);
+    await this.cache.set(profile.id, profile.serverUrl, bankId, 'missions', result.data.config ?? {});
     const value = result.data.config?.[mission] ?? result.data.overrides?.[mission];
     return typeof value === 'string' ? value : '';
   }
@@ -169,9 +202,27 @@ export class ExtensionController {
       throw new Error(`Die Projekt-Speicherbank darf nicht der globalen Speicherbank "${globalId}" entsprechen`);
     }
     const client = new HindsightClient(profile, this.secrets, this.logger);
-    const before = await client.getBankConfig(bankId);
+    const cached = this.cache.get(profile.id, profile.serverUrl, bankId, 'missions');
+    const cachedMissions = cached?.value as Record<string, unknown> | undefined;
+    let before;
+    try {
+      before = await client.getBankConfig(bankId);
+    } catch (error) {
+      await this.cache.setDraft(profile.id, profile.serverUrl, bankId, mission, value);
+      throw new Error(`Offline: Änderung wurde lokal als Entwurf gespeichert. ${error instanceof Error ? error.message : ''}`);
+    }
+    if (!before.ok) {
+      await this.cache.setDraft(profile.id, profile.serverUrl, bankId, mission, value);
+      throw new Error(`Offline: Änderung wurde lokal als Entwurf gespeichert. ${before.error ?? 'Server nicht erreichbar'}`);
+    }
     if (!before.ok || !before.data) {
       throw new Error(`Konfiguration konnte nicht geladen werden: ${before.error ?? 'Unbekannter Fehler'}`);
+    }
+    const serverValue = before.data.config?.[mission];
+    if (cachedMissions && typeof serverValue === 'string' && typeof cachedMissions[mission] === 'string'
+      && cachedMissions[mission] !== serverValue) {
+      await this.cache.setDraft(profile.id, profile.serverUrl, bankId, mission, value);
+      throw new Error(`Synchronisierungskonflikt: Server und lokaler Stand unterscheiden sich für ${mission}. Serverversion oder lokale Änderung kann in der Webview verglichen werden.`);
     }
     await this.createConfigBackup(profile, bankId, before.data);
     const current = before.data.config?.[mission];
@@ -193,6 +244,80 @@ export class ExtensionController {
     if (!after.ok || after.data?.config?.[mission] !== value) {
       throw new Error('PATCH war erfolgreich, aber die Mission konnte danach nicht mit dem gespeicherten Wert verifiziert werden.');
     }
+    await this.cache.set(profile.id, profile.serverUrl, bankId, 'missions', after.data.config ?? {});
+    await this.cache.removeDraft(profile.id, profile.serverUrl, bankId, mission);
+    await this.cache.setLastSync();
+  }
+
+  async getCacheState(): Promise<unknown> {
+    const stats = await this.cache.stats();
+    return {
+      ...stats,
+      offline: this.cacheOffline,
+      status: this.cacheOffline ? 'Offline · letzter Cachestand' : 'Synchronisiert',
+      maxAgeDays: this.configuration.get<number>('cache.maxAgeDays', 30),
+      nextSyncAt: this.syncTimer
+        ? new Date(Date.now() + this.configuration.get<number>('cache.backgroundIntervalSeconds', 300) * 1000).toISOString()
+        : undefined
+    };
+  }
+
+  async syncCache(bankId?: string): Promise<void> {
+    if (!this.configuration.get<boolean>('cache.enabled', true)) return;
+    if (!this.configuration.get<boolean>('cache.autoSync', true)) return;
+    const profile = this.activeProfile();
+    if (!profile) return;
+    await this.cache.inFlightOr(`sync:${profile.id}:${profile.serverUrl}:${bankId ?? 'all'}`, async () => {
+      const client = new HindsightClient(profile, this.secrets, this.logger);
+      const banks = await client.listBanks();
+      if (banks.ok) await this.cache.set(profile.id, profile.serverUrl, '', 'banks', banks.data ?? []);
+      if (!banks.ok) this.cacheOffline = true;
+      const version = await client.getVersion();
+      if (version.ok) await this.cache.set(profile.id, profile.serverUrl, '', 'capabilities', version.data);
+      const targets = bankId
+        ? [bankId]
+        : [...new Set([
+            this.configuration.get<string>('globalMemory.bankId', 'global'),
+            ...this.projects.map(project => project.bankId).filter((id): id is string => Boolean(id))
+          ])];
+      for (const target of targets) {
+        if (!target) continue;
+        if (target === this.configuration.get<string>('globalMemory.bankId', 'global')
+          && this.projects.some(project => project.bankId === target)) continue;
+        const config = await client.getBankConfig(target);
+        if (config.ok && config.data) {
+          await this.cache.set(profile.id, profile.serverUrl, target, 'missions', config.data.config ?? {});
+          await this.cache.set(profile.id, profile.serverUrl, target, 'config', config.data);
+          this.cacheOffline = false;
+        } else {
+          this.cacheOffline = true;
+        }
+      }
+      if (banks.ok || version.ok) await this.cache.setLastSync();
+    });
+  }
+
+  async clearCache(scope: 'project' | 'global' | 'all', bankId?: string): Promise<void> {
+    const profile = this.activeProfile();
+    if (!profile) return;
+    if (scope === 'all') {
+      await this.cache.clearAll();
+      return;
+    }
+    if (scope === 'project') {
+      await this.cache.clearScope(profile.id, profile.serverUrl, bankId);
+      return;
+    }
+    await this.cache.clearScope(profile.id, profile.serverUrl, this.configuration.get<string>('globalMemory.bankId', 'global'));
+  }
+
+  private startCacheSyncTimer(): void {
+    if (this.syncTimer) clearInterval(this.syncTimer);
+    if (!this.configuration.get<boolean>('cache.backgroundSync', true)) return;
+    const seconds = this.configuration.get<number>('cache.backgroundIntervalSeconds', 300);
+    this.syncTimer = setInterval(() => {
+      if (vscode.workspace.workspaceFolders?.length) void this.syncCache();
+    }, Math.max(30, seconds) * 1000);
   }
 
   getConfigBackups(bankId?: string): BankConfigBackup[] {
@@ -304,6 +429,7 @@ export class ExtensionController {
       const error = await this.ensureProjectBanks();
       await this.registerGlobalMemory();
       this.mcpProvider.setState(this.profiles, this.projects);
+      if (this.configuration.get<boolean>('cache.syncOnProjectChange', true)) await this.syncCache(this.projects[0]?.bankId);
       if (error) {
         this.statusBar.setState('Fehler', 'warning', error);
         this.logger.warn(error);
@@ -718,6 +844,7 @@ export class ExtensionController {
 
   dispose(): void {
     if (this.gitTimer) clearTimeout(this.gitTimer);
+    if (this.syncTimer) clearInterval(this.syncTimer);
     for (const watcher of this.gitWatchers) watcher.dispose();
     for (const disposable of this.disposables) disposable.dispose();
     this.statusBar.dispose();
