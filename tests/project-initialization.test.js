@@ -210,6 +210,61 @@ test('Mission PATCH verwendet updates und verifiziert die Konfiguration per GET'
   } finally { h.cleanup(); }
 });
 
+test('Fehlende Projektbank-ID verhindert jede Mission-Mutation', async () => {
+  const h = harness(memento({ 'nexMemory.connectionProfiles': [profile] }), memento(), () => ({
+    status: 200, body: { banks: [], total: 0 }
+  }));
+  try {
+    await h.controller.start();
+    await assert.rejects(
+      h.controller.saveMission('', 'retain_mission', 'nicht speichern'),
+      /Keine Ziel-Speicherbank/
+    );
+    assert.equal(h.requests.filter(r => r.method === 'PATCH').length, 0);
+  } finally { h.cleanup(); }
+});
+
+test('Projektbank-ID mit globaler Bank-ID wird blockiert', async () => {
+  const h = harness(memento({ 'nexMemory.connectionProfiles': [profile] }), memento(), (url, init) => {
+    if (new URL(url).pathname.endsWith('/banks/global/config') && init.method === 'PATCH') {
+      return { status: 200, body: { config: { retain_mission: 'verboten' } } };
+    }
+    return { status: 200, body: { banks: [{ bank_id: 'global' }], total: 1 } };
+  });
+  h.controller.projects = [{ name: 'NexMemory', projectId: 'folder:test', folderUri: 'file:///test', environment: 'local', lastAccess: '', status: 'active', bankId: 'global' }];
+  try {
+    await h.controller.start();
+    await assert.rejects(
+      h.controller.saveMission('global', 'retain_mission', 'verboten'),
+      /globale Speicherbank/
+    );
+  } finally { h.cleanup(); }
+});
+
+test('Projektmission verwendet ausschließlich die Projektbank-URL', async () => {
+  let patchUrl = '';
+  let patchBody = '';
+  let mission = 'alt';
+  const h = harness(memento({ 'nexMemory.connectionProfiles': [profile] }), memento(), (url, init) => {
+    if (init.method === 'PATCH') {
+      patchUrl = new URL(url).pathname;
+      patchBody = init.body;
+      mission = 'projektmission';
+      return { status: 200, body: { config: { retain_mission: mission } } };
+    }
+    if (new URL(url).pathname.endsWith('/banks/nexmemory/config')) {
+      return { status: 200, body: { config: { retain_mission: mission }, overrides: {} } };
+    }
+    return { status: 200, body: { banks: [{ bank_id: 'nexmemory' }], total: 1 } };
+  });
+  try {
+    await h.controller.start();
+    await h.controller.saveMission('nexmemory', 'retain_mission', 'projektmission');
+    assert.equal(patchUrl, '/v1/default/banks/nexmemory/config');
+    assert.deepEqual(JSON.parse(patchBody), { updates: { retain_mission: 'projektmission' } });
+  } finally { h.cleanup(); }
+});
+
 test('Mission 405 wird als Fehler mit Allow-Diagnose zurückgegeben', async () => {
   const h = harness(memento({ 'nexMemory.connectionProfiles': [profile] }), memento(), (url, init) => {
     if (new URL(url).pathname.endsWith('/banks/nexmemory/config') && (init.method === undefined || init.method === 'GET')) {

@@ -12,10 +12,22 @@ import { ActivityLog, ActivityEntry } from '../diagnostics/ActivityLog';
 import { HookBridge } from '../hooks/HookBridge';
 import { HookInstaller } from '../hooks/HookInstaller';
 
+interface BankConfigBackup {
+  id: string;
+  timestamp: string;
+  serverUrl: string;
+  profileId: string;
+  bankId: string;
+  missions: Record<string, unknown>;
+  directives: unknown;
+  mentalModels: unknown;
+}
+
 export class ExtensionController {
   private readonly projectKey = 'nexMemory.projectMappings';
   private readonly profileKey = 'nexMemory.connectionProfiles';
   private readonly activeProfileKey = 'nexMemory.activeProfile';
+  private readonly backupKey = 'nexMemory.bankConfigBackups';
   private readonly logger: Logger;
   private readonly secrets: SecretManager;
   private readonly configuration: ConfigurationService;
@@ -131,8 +143,9 @@ export class ExtensionController {
   }
 
   async loadMission(bankId: string, mission: 'retain_mission' | 'observations_mission' | 'reflect_mission'): Promise<string> {
+    if (!bankId?.trim()) throw new Error('Keine Ziel-Speicherbank für das Laden ausgewählt');
     const profile = this.activeProfile();
-    if (!profile) return '';
+    if (!profile) throw new Error('Kein aktives Verbindungsprofil');
     const result = await new HindsightClient(profile, this.secrets, this.logger).getBankConfig(bankId);
     if (!result.ok || !result.data) return '';
     const value = result.data.config?.[mission] ?? result.data.overrides?.[mission];
@@ -140,13 +153,27 @@ export class ExtensionController {
   }
 
   async saveMission(bankId: string, mission: 'retain_mission' | 'observations_mission' | 'reflect_mission', value: string): Promise<void> {
+    if (!bankId?.trim()) throw new Error('Keine Ziel-Speicherbank für das Speichern ausgewählt');
     const profile = this.activeProfile();
     if (!profile) throw new Error('Kein aktives Verbindungsprofil');
+    const globalId = this.configuration.get<string>('globalMemory.bankId', 'global');
+    if (bankId === globalId && this.configuration.get<boolean>('globalMemory.protected', true)) {
+      const confirmed = await vscode.window.showWarningMessage(
+        `Sie ändern die Konfiguration der globalen Speicherbank ${globalId}. Diese Änderung betrifft alle angebundenen Projekte.`,
+        { modal: true },
+        'Globale Konfiguration ändern'
+      );
+      if (confirmed !== 'Globale Konfiguration ändern') throw new Error('Speichervorgang für die globale Speicherbank abgebrochen');
+    }
+    if (bankId === globalId && this.projects.some(project => project.bankId === globalId)) {
+      throw new Error(`Die Projekt-Speicherbank darf nicht der globalen Speicherbank "${globalId}" entsprechen`);
+    }
     const client = new HindsightClient(profile, this.secrets, this.logger);
     const before = await client.getBankConfig(bankId);
     if (!before.ok || !before.data) {
       throw new Error(`Konfiguration konnte nicht geladen werden: ${before.error ?? 'Unbekannter Fehler'}`);
     }
+    await this.createConfigBackup(profile, bankId, before.data);
     const current = before.data.config?.[mission];
     if (typeof current === 'string' && current === value) {
       return;
@@ -166,6 +193,40 @@ export class ExtensionController {
     if (!after.ok || after.data?.config?.[mission] !== value) {
       throw new Error('PATCH war erfolgreich, aber die Mission konnte danach nicht mit dem gespeicherten Wert verifiziert werden.');
     }
+  }
+
+  getConfigBackups(bankId?: string): BankConfigBackup[] {
+    const all = this.context.globalState.get<BankConfigBackup[]>(this.backupKey) ?? [];
+    return bankId ? all.filter((item) => item.bankId === bankId) : all;
+  }
+
+  clearConfigBackups(): void {
+    void this.context.globalState.update(this.backupKey, []);
+  }
+
+  private async createConfigBackup(
+    profile: ConnectionProfile,
+    bankId: string,
+    data: { config?: Record<string, unknown>; overrides?: Record<string, unknown> }
+  ): Promise<void> {
+    const config = data.config ?? data.overrides ?? {};
+    const backup: BankConfigBackup = {
+      id: `${Date.now()}-${bankId}`,
+      timestamp: new Date().toISOString(),
+      serverUrl: profile.serverUrl.replace(/\/+$/, ''),
+      profileId: profile.id,
+      bankId,
+      missions: {
+        retain_mission: config.retain_mission,
+        observations_mission: config.observations_mission,
+        reflect_mission: config.reflect_mission
+      },
+      directives: config.directives,
+      mentalModels: config.mental_models
+    };
+    const all = this.context.globalState.get<BankConfigBackup[]>(this.backupKey) ?? [];
+    all.unshift(backup);
+    await this.context.globalState.update(this.backupKey, all.slice(0, 100));
   }
 
   private defaultProfile(): ConnectionProfile {

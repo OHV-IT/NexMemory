@@ -2,7 +2,7 @@
   "name": "nexmemory",
   "displayName": "NexMemory",
   "description": "Projektbezogene KI-Erinnerungen mit einem zentralen Hindsight-Server",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "publisher": "nexsuite",
   "license": "MIT",
   "extensionKind": [
@@ -203,6 +203,12 @@
           "default": "global",
           "scope": "window",
           "description": "ID der globalen Speicherbank"
+        },
+        "nexMemory.globalMemory.protected": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Konfiguration der globalen Speicherbank vor unbeabsichtigten Änderungen schützen"
         },
         "nexMemory.projectMemory.enabled": {
           "type": "boolean",

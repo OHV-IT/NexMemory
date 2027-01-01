@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.3
+
+- Kritischer Schreibschutz für die globale Hindsight-Speicherbank implementiert.
+- Projektmissionen benötigen eine explizite, nicht leere Projektbank-ID.
+- Projektbank-ID gleich globaler Bank-ID wird im Extension Host blockiert.
+- Missions-UI trennt GLOBAL, PROJEKT und Vorlagen und verwirft veraltete Laden-Antworten.
+- Vor jeder bestehenden Bankkonfigurationsänderung wird eine versionierte Sicherung lokal gespeichert.
+- Neue Regressionsfälle prüfen Ziel-URLs, fehlende Projekt-ID und globale Schreibschutzfälle.
+
 ## 0.3.2
 
 - Projektbank-Konfiguration wird nicht mehr durch Fallback auf die globale Speicherbank überschrieben.

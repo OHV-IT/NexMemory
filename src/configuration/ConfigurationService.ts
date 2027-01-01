@@ -18,7 +18,7 @@ export class ConfigurationService {
   async reset(): Promise<void> {
     for (const key of [
       'enabled', 'activeProfile', 'autoInitialize', 'autoCreateBank', 'autoRegisterMcp',
-      'projectDetection', 'fallbackDetection', 'globalMemory.enabled', 'globalMemory.bankId',
+      'projectDetection', 'fallbackDetection', 'globalMemory.enabled', 'globalMemory.bankId', 'globalMemory.protected',
       'projectMemory.enabled', 'projectMemory.autoSeed', 'memory.language', 'connection.timeout',
       'connection.maxRetries', 'connection.autoReconnect', 'remote.enabled',
       'security.requireWorkspaceTrust', 'security.secretProtection', 'statusBar.enabled',

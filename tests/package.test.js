@@ -9,6 +9,11 @@ test('Erweiterungsmanifest enthält Extension-ID und Startversion', () => {
   assert.deepEqual(pkg.extensionKind, ['workspace']);
 });
 
+test('Globale Speicherbank ist standardmäßig geschützt', () => {
+  const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+  assert.equal(pkg.contributes.configuration.properties['nexMemory.globalMemory.protected'].default, true);
+});
+
 test('Alle erforderlichen Hauptbefehle sind registriert', () => {
   const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
   const commands = pkg.contributes.commands.map((entry) => entry.command);
