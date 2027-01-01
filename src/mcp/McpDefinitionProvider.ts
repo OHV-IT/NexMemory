@@ -8,12 +8,14 @@ export class McpDefinitionProvider implements vscode.McpServerDefinitionProvider
   private projects: ProjectInfo[] = [];
   private secretHeaders: Record<string, Record<string, string>> = {};
   private activeId: string | undefined;
+  private globalBankId = 'global';
 
-  setState(profiles: ConnectionProfile[], projects: ProjectInfo[], secretHeaders: Record<string, Record<string, string>> = {}, activeId?: string): void {
+  setState(profiles: ConnectionProfile[], projects: ProjectInfo[], secretHeaders?: Record<string, Record<string, string>>, activeId?: string, globalBankId = 'global'): void {
     this.profiles = profiles;
     this.projects = projects;
-    this.secretHeaders = secretHeaders;
+    if (secretHeaders) this.secretHeaders = secretHeaders;
     this.activeId = activeId;
+    this.globalBankId = globalBankId;
     this.emitter.fire();
   }
 
@@ -24,26 +26,32 @@ export class McpDefinitionProvider implements vscode.McpServerDefinitionProvider
       ?? this.profiles[0];
     if (!active) return definitions;
 
+    const headers = this.secretHeaders[active.id];
+    const globalUrl = `${active.serverUrl.replace(/\/+$/, '')}${active.mcpBasePath.replace(/\/+$/, '')}/${encodeURIComponent(this.activeGlobalBankId())}/`;
+    if (this.activeGlobalBankId()) {
+      definitions.push(new vscode.McpHttpServerDefinition(
+        'NexMemory – Global',
+        vscode.Uri.parse(globalUrl),
+        headers,
+        '1.0.0'
+      ));
+    }
     for (const project of this.projects) {
       if (!project.bankId) continue;
+      if (project.bankId === this.activeGlobalBankId()) continue;
       const url = `${active.serverUrl.replace(/\/+$/, '')}${active.mcpBasePath.replace(/\/+$/, '')}/${encodeURIComponent(project.bankId)}/`;
       definitions.push(new vscode.McpHttpServerDefinition(
         `NexMemory – ${project.name}`,
         vscode.Uri.parse(url),
-        this.secretHeaders[active.id],
-        '1.0.0'
-      ));
-    }
-    if (active && this.projects.length === 0) {
-      const url = `${active.serverUrl.replace(/\/+$/, '')}${active.mcpBasePath.replace(/\/+$/, '')}/global/`;
-      definitions.push(new vscode.McpHttpServerDefinition(
-        'NexMemory – Global',
-        vscode.Uri.parse(url),
-        this.secretHeaders[active.id],
+        headers,
         '1.0.0'
       ));
     }
     return definitions;
+  }
+
+  private activeGlobalBankId(): string {
+    return this.globalBankId;
   }
 
   resolveMcpServerDefinition(server: vscode.McpServerDefinition): vscode.ProviderResult<vscode.McpServerDefinition> {

@@ -419,37 +419,44 @@ var McpDefinitionProvider = class {
   projects = [];
   secretHeaders = {};
   activeId;
-  setState(profiles, projects, secretHeaders = {}, activeId) {
+  globalBankId = "global";
+  setState(profiles, projects, secretHeaders, activeId, globalBankId = "global") {
     this.profiles = profiles;
     this.projects = projects;
-    this.secretHeaders = secretHeaders;
+    if (secretHeaders) this.secretHeaders = secretHeaders;
     this.activeId = activeId;
+    this.globalBankId = globalBankId;
     this.emitter.fire();
   }
   provideMcpServerDefinitions() {
     const definitions = [];
     const active = (this.activeId ? this.profiles.find((profile) => profile.id === this.activeId) : void 0) ?? this.profiles.find((profile) => profile.enabled) ?? this.profiles[0];
     if (!active) return definitions;
+    const headers = this.secretHeaders[active.id];
+    const globalUrl = `${active.serverUrl.replace(/\/+$/, "")}${active.mcpBasePath.replace(/\/+$/, "")}/${encodeURIComponent(this.activeGlobalBankId())}/`;
+    if (this.activeGlobalBankId()) {
+      definitions.push(new vscode3.McpHttpServerDefinition(
+        "NexMemory \u2013 Global",
+        vscode3.Uri.parse(globalUrl),
+        headers,
+        "1.0.0"
+      ));
+    }
     for (const project of this.projects) {
       if (!project.bankId) continue;
+      if (project.bankId === this.activeGlobalBankId()) continue;
       const url = `${active.serverUrl.replace(/\/+$/, "")}${active.mcpBasePath.replace(/\/+$/, "")}/${encodeURIComponent(project.bankId)}/`;
       definitions.push(new vscode3.McpHttpServerDefinition(
         `NexMemory \u2013 ${project.name}`,
         vscode3.Uri.parse(url),
-        this.secretHeaders[active.id],
-        "1.0.0"
-      ));
-    }
-    if (active && this.projects.length === 0) {
-      const url = `${active.serverUrl.replace(/\/+$/, "")}${active.mcpBasePath.replace(/\/+$/, "")}/global/`;
-      definitions.push(new vscode3.McpHttpServerDefinition(
-        "NexMemory \u2013 Global",
-        vscode3.Uri.parse(url),
-        this.secretHeaders[active.id],
+        headers,
         "1.0.0"
       ));
     }
     return definitions;
+  }
+  activeGlobalBankId() {
+    return this.globalBankId;
   }
   resolveMcpServerDefinition(server) {
     return server;
@@ -535,6 +542,17 @@ var SettingsPanel = class {
       await this.sendState();
       return;
     }
+    if (request.type === "saveAgentInstruction" && typeof request.value === "string") {
+      await this.callbacks.saveAgentInstruction(request.value);
+      await this.sendState();
+      await this.panel?.webview.postMessage({ type: "notice", text: "Agentenanweisung gespeichert und bereitgestellt.", level: "success" });
+      return;
+    }
+    if (request.type === "resetAgentInstruction") {
+      await this.callbacks.resetAgentInstruction();
+      await this.sendState();
+      return;
+    }
     if (request.type === "saveProfiles" && request.profiles) {
       await this.callbacks.saveProfiles(request.profiles, request.activeId ?? request.profiles[0]?.id ?? "default");
       await this.sendState();
@@ -602,6 +620,7 @@ var SettingsPanel = class {
     const projects = this.callbacks.getProjects();
     const activity = this.callbacks.getActivity();
     const cacheState = await this.callbacks.getCacheState();
+    const agentInstruction = this.callbacks.getAgentInstruction();
     await this.panel?.webview.postMessage({
       type: "state",
       state: {
@@ -610,6 +629,7 @@ var SettingsPanel = class {
         projects,
         activity,
         cache: cacheState,
+        agentInstruction,
         environment: vscode5.env.remoteName ? `Remote: ${vscode5.env.remoteName}` : "Lokal",
         remoteHost: vscode5.env.remoteName ?? "\u2014",
         workspaceTrust: vscode5.workspace.isTrusted,
@@ -642,7 +662,12 @@ var SettingsPanel = class {
         cacheBackgroundSync: this.configuration.get("cache.backgroundSync", true),
         cacheOffline: this.configuration.get("cache.offlineEnabled", true),
         cacheInterval: this.configuration.get("cache.backgroundIntervalSeconds", 300),
-        cacheMaxAge: this.configuration.get("cache.maxAgeDays", 30)
+        cacheMaxAge: this.configuration.get("cache.maxAgeDays", 30),
+        agentIntegrationEnabled: this.configuration.get("agentIntegration.enabled", true),
+        agentInstructionsEnabled: this.configuration.get("agentInstructions.enabled", true),
+        agentRecallOnStart: this.configuration.get("agentIntegration.recallOnStart", true),
+        agentRecallOnPrompt: this.configuration.get("agentIntegration.recallOnPrompt", true),
+        agentRetainOnStop: this.configuration.get("agentIntegration.retainOnStop", true)
       }
     });
   }
@@ -660,7 +685,7 @@ const groups=[
 ['VERBINDUNGEN',['Hindsight-Server','Verbindungsprofile','Remote-Entwicklung']],
 ['GED\xC4CHTNIS',['Globales Ged\xE4chtnis','Projektged\xE4chtnis','Speicherbanken','Missionen und Direktiven','Vorlagen']],
 ['INTEGRATION',['MCP-Server','Agentenanweisungen','Automatisierung']],
-['GED\xC4CHTNISAUTOMATISIERUNG',['Automatisierung Allgemein','Automatisches Abrufen','Automatisches Speichern','Agent Hooks','Ged\xE4chtnisanweisungen','Kontextbudget','Aktivit\xE4tsprotokoll']],
+['GED\xC4CHTNISAUTOMATISIERUNG',['Automatisierung Allgemein','Automatisches Abrufen','Automatisches Speichern','Agent Hooks','Ged\xE4chtnisanweisungen','Agentenintegration','Kontextbudget','Aktivit\xE4tsprotokoll']],
 ['SYSTEM',['Allgemein','Cache und Synchronisierung','Sicherheit','Diagnose','Erweitert','\xDCber NexMemory']]
 ];
 function escapeHtml(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -693,6 +718,7 @@ else if(page==='Automatisches Abrufen')h='<h2>Automatisches Abrufen</h2>'+boolRo
 else if(page==='Automatisches Speichern')h='<h2>Automatisches Speichern</h2>'+boolRow('Nach Werkzeugaktionen protokollieren','nexMemory.automation.postTool.enabled',state?.postToolEnabled??false)+boolRow('Vor Kontextkomprimierung sichern','nexMemory.automation.preCompact.enabled',state?.preCompactEnabled??true)+boolRow('Beim Agentenstopp sichern','nexMemory.automation.stop.enabled',state?.stopEnabled??true)+boolRow('Sitzungsende protokollieren','nexMemory.automation.sessionEnd.enabled',state?.sessionEndEnabled??true);
 else if(page==='Agent Hooks')h='<h2>Agent Hooks</h2><div class="actions"><button class="btn" data-command="nexMemory.installHooks">Hooks installieren</button><button class="btn secondary" data-command="nexMemory.removeHooks">Hooks entfernen</button></div><p class="hint">Offiziell unterst\xFCtzt: SessionStart mit zus\xE4tzlichem Kontext; Pre/Post-Tool, PreCompact und Stop/Sitzungsende je nach ausgew\xE4hltem Harness. UserPromptSubmit darf in Copilot-Command-Hooks das Prompt nicht ver\xE4ndern oder Zusatzkontext zur\xFCckgeben. Die Hook-Konfiguration liegt benutzerweit und nicht im Projekt.</p>';
 else if(page==='Ged\xE4chtnisanweisungen')h='<h2>Agentenanweisungen</h2><div class="card"><h3>Zentrale Copilot-Anweisung</h3><p>Beim Aktivieren werden die offiziellen benutzerweiten Instruktionsorte verwendet: <code>~/.copilot/copilot-instructions.md</code> beziehungsweise <code>~/.copilot/instructions/nexmemory.instructions.md</code>. Bei Remote-Umgebungen wird der Benutzerordner des Remote-Extension-Hosts verwendet.</p></div>';
+else if(page==='Agentenintegration')h='<h2>Agentenintegration</h2>'+boolRow('Automatische Ged\xE4chtnisintegration','nexMemory.agentIntegration.enabled',state?.agentIntegrationEnabled??true)+boolRow('Agentenanweisungen bereitstellen','nexMemory.agentInstructions.enabled',state?.agentInstructionsEnabled??true)+boolRow('Recall bei Sitzungsbeginn','nexMemory.agentIntegration.recallOnStart',state?.agentRecallOnStart??true)+boolRow('Recall vor neuen Aufgaben','nexMemory.agentIntegration.recallOnPrompt',state?.agentRecallOnPrompt??true)+boolRow('Retain nach abgeschlossenen Aufgaben','nexMemory.agentIntegration.retainOnStop',state?.agentRetainOnStop??true)+'<div class="card" style="margin-top:12px"><h3>Tats\xE4chlich aktive Agentenanweisung</h3><p class="hint">Die Anweisung wird benutzerweit bereitgestellt. MCP-Werkzeugaufrufe werden erst vom Agenten selbst best\xE4tigt.</p><textarea id="agent-instruction" style="width:100%;min-height:280px"></textarea><div class="actions" style="margin-top:12px"><button class="btn" id="save-agent-instruction">Anweisung speichern</button><button class="btn secondary" id="reset-agent-instruction">Werkseinstellung wiederherstellen</button><button class="btn secondary" data-command="nexMemory.checkAgentIntegration">Integration \xFCberpr\xFCfen</button></div></div>';
 else if(page==='Kontextbudget')h='<h2>Kontextbudget</h2><div class="form-grid">'+field('Globales Ged\xE4chtnis (Tokens)','nexMemory.automation.context.globalTokens',state?.globalTokens||1500,{type:'number',hint:'Standard: 1500'})+field('Projektged\xE4chtnis (Tokens)','nexMemory.automation.context.projectTokens',state?.projectTokens||4000,{type:'number',hint:'Standard: 4000'})+field('Cache-Dauer (Sekunden)','nexMemory.automation.context.cacheSeconds',state?.cacheSeconds||300,{type:'number',hint:'Standard: 300'})+'</div>';
 else if(page==='Aktivit\xE4tsprotokoll')h='<h2>Aktivit\xE4tsprotokoll</h2><table><thead><tr><th>Zeit</th><th>Ereignis</th><th>Bank</th><th>Operation</th><th>Status</th><th>Antwortzeit</th></tr></thead><tbody id="activity-rows"></tbody></table><div class="actions" style="margin-top:12px"><button class="btn secondary" id="clear-activity">Protokoll leeren</button></div>';
 else if(page==='Allgemein')h='<h2>Allgemein</h2>'+boolRow('Erweiterung aktiviert','nexMemory.enabled',state?.enabled??true)+'<div class="form-grid">'+field('Ausgabesprache','nexMemory.memory.language','de',{hint:'Standard: Deutsch'})+'<div></div></div>';
@@ -700,7 +726,7 @@ else if(page==='Cache und Synchronisierung')h='<h2>Cache und Synchronisierung</h
 else if(page==='Sicherheit')h='<h2>Sicherheit</h2>'+boolRow('Workspace Trust erforderlich','nexMemory.security.requireWorkspaceTrust',state?.requireTrust??true)+boolRow('Geheimnisschutz','nexMemory.security.secretProtection',true)+'<p class="hint">API-Keys werden ausschlie\xDFlich in SecretStorage gespeichert.</p>';
 else if(page==='Diagnose')h='<h2>Diagnose</h2><div class="actions"><button class="btn" data-command="nexMemory.runDiagnostics">Diagnose ausf\xFChren</button><button class="btn secondary" data-command="nexMemory.openLog">Protokoll \xF6ffnen</button></div>';
 else if(page==='Erweitert')h='<h2>Erweitert</h2>'+boolRow('Benachrichtigungen','nexMemory.notifications.enabled',true)+'<div class="form-grid">'+field('Verbindungs-Timeout','nexMemory.connection.timeout','15000',{type:'number'})+field('Wiederholungsversuche','nexMemory.connection.maxRetries','3',{type:'number'})+'</div>';
-else h='<h2>\xDCber NexMemory</h2><div class="card"><h3>Version 0.3.4</h3><p>Unabh\xE4ngige VS-Code-Erweiterung f\xFCr projektbezogene Hindsight-Speicherbanken.</p></div>';
+else h='<h2>\xDCber NexMemory</h2><div class="card"><h3>Version 0.3.5</h3><p>Unabh\xE4ngige VS-Code-Erweiterung f\xFCr projektbezogene Hindsight-Speicherbanken.</p></div>';
 document.getElementById('main').innerHTML='<section class="page active">'+h+'</section>';
 bindPage();
 if(page==='Dashboard'&&state)fillDashboard();
@@ -709,6 +735,7 @@ if(page==='Speicherbanken')loadBanks();
 if(page==='Missionen und Direktiven')loadMission();
 if(page==='Aktivit\xE4tsprotokoll')fillActivity();
 if(page==='Cache und Synchronisierung')fillCache();
+if(page==='Agentenintegration')fillAgentIntegration();
 }
 function connectionPage(){const p=profiles[0]||{id:'default',name:'Standard',serverUrl:'',apiBasePath:'/v1/default',mcpBasePath:'/mcp',authMethod:'none',timeout:15000,maxRetries:3,enabled:true};return '<h2>Hindsight-Server</h2><div class="form-grid">'+field('Profilname','profile-name',p.name)+'<div></div>'+field('Server-URL','profile-url',p.serverUrl,{hint:'Zum Beispiel http://hindsight:8888'})+field('API-Basispfad','profile-api',p.apiBasePath,{hint:'/v1/default'})+field('MCP-Basispfad','profile-mcp',p.mcpBasePath,{hint:'/mcp'})+field('Timeout (ms)','profile-timeout',p.timeout,{type:'number'})+field('Wiederholungsversuche','profile-retries',p.maxRetries,{type:'number'})+'<div class="field"><label for="profile-auth">Authentifizierung</label><select id="profile-auth"><option value="none" '+(p.authMethod==='none'?'selected':'')+'>Keine Authentifizierung</option><option value="bearer" '+(p.authMethod==='bearer'?'selected':'')+'>Bearer Token</option><option value="api-key" '+(p.authMethod==='api-key'?'selected':'')+'>API-Key Header</option><option value="custom" '+(p.authMethod==='custom'?'selected':'')+'>Benutzerdefinierter Header</option></select></div>'+field('Name des benutzerdefinierten Headers','profile-header',p.customHeaderName||'','')+'</div><div class="actions" style="margin-top:14px"><button class="btn" id="set-key">API-Key hinterlegen</button><button class="btn secondary" id="remove-key">API-Key entfernen</button><button class="btn" id="test-profile">Verbindung testen</button><button class="btn" id="save-profile">Als Profil speichern</button></div><div id="connection-result" class="hint"></div>'}
 function globalPage(){return '<h2>Globales Ged\xE4chtnis</h2>'+boolRow('Globales Ged\xE4chtnis aktivieren','nexMemory.globalMemory.enabled',state?.globalEnabled??true)+boolRow('Konfiguration vor unbeabsichtigten \xC4nderungen sch\xFCtzen','nexMemory.globalMemory.protected',state?.globalProtected??true)+field('Speicherbank-ID','nexMemory.globalMemory.bankId',state?.globalBankId||'global',{hint:'Standard: global'})+'<p class="hint">Schreibzugriffe auf diese Bank erfordern eine ausdr\xFCckliche Best\xE4tigung und werden immer explizit protokolliert.</p>'+'<div class="actions" style="margin-top:14px"><button class="btn" id="load-banks">Speicherbanken laden</button><select id="global-bank"></select></div>'}
@@ -729,6 +756,7 @@ function loadBanks(){vscode.postMessage({type:'listBanks'})}
 function loadMission(){document.getElementById('mission-editor').innerHTML=missionEditor('retain_mission');bindMission('retain_mission')}
 function bindMission(mission){if(mission==='directives')return;const text=document.getElementById('mission-text');if(text)text.oninput=()=>{dirty=true;updateDirty();document.getElementById('mission-count').textContent=text.value.length+' Zeichen'};const selectedBank=()=>document.getElementById('mission-bank')?.value||'';const load=document.getElementById('load-mission');if(load)load.onclick=()=>{const bank=selectedBank();if(!bank){vscode.postMessage({type:'notice',text:'Keine g\xFCltige Ziel-Speicherbank ausgew\xE4hlt.',level:'error'});return}vscode.postMessage({type:'loadMission',bankId:bank,mission});};const save=document.getElementById('save-mission');if(save)save.onclick=()=>{const bank=selectedBank();if(!bank){vscode.postMessage({type:'notice',text:'Keine g\xFCltige Ziel-Speicherbank ausgew\xE4hlt.',level:'error'});return}vscode.postMessage({type:'saveMission',bankId:bank,mission,value:text.value})};const def=document.getElementById('default-mission');if(def)def.onclick=()=>{const templates={retain_mission:'Extrahiere langfristig relevantes Wissen \xFCber den Benutzer, seine Arbeitsweisen, technischen Pr\xE4ferenzen, Infrastruktur, Entwicklungsrichtlinien, Sicherheitsanforderungen, Architekturentscheidungen und wiederverwendbare Probleml\xF6sungen. Unterscheide best\xE4tigte Fakten, verbindliche Anweisungen und Annahmen. Ignoriere tempor\xE4re Aufgaben, irrelevante Inhalte und sensible Zugangsdaten.',observations_mission:'Analysiere gespeicherte Fakten, erkenne langfristige Muster und konsolidierte Zusammenh\xE4nge. Erkenne widerspr\xFCchliche und veraltete Erkenntnisse. Leite keine allgemeinen Regeln aus einzelnen Ereignissen ab. Formuliere Beobachtungen auf Deutsch.',reflect_mission:'Nutze vorhandenes Wissen f\xFCr pr\xE4zise, praxisorientierte und aktuelle Antworten. Ber\xFCcksichtige Benutzerpr\xE4ferenzen, Infrastruktur, Sicherheitsrichtlinien und Architekturentscheidungen. Erkenne Widerspr\xFCche und erfinde keine fehlenden Informationen.'};text.value=templates[mission];text.oninput();}}
 function fillCache(){const c=state?.cache||{};const status=document.getElementById('cache-status');if(status)status.textContent=c.status+(c.lastSyncAt?' \xB7 letzte Synchronisierung '+escapeHtml(c.lastSyncAt):'');const stats=document.getElementById('cache-stats');if(stats)stats.innerHTML=card('Cachegr\xF6\xDFe',(c.sizeBytes||0)+' Bytes')+card('Speicherbanken',String(c.bankCount||0))+card('Missionen',String(c.missionCount||0))+card('Direktiven',String(c.directiveCount||0))+card('Entw\xFCrfe',String(c.draftCount||0))+card('Speicherort',c.root||'Nicht persistent');const sync=document.getElementById('sync-now');if(sync)sync.onclick=()=>vscode.postMessage({type:'syncCache'});const project=document.getElementById('clear-project-cache');if(project)project.onclick=()=>vscode.postMessage({type:'clearCache',scope:'project',bankId:state?.projects?.[0]?.bankId});const global=document.getElementById('clear-global-cache');if(global)global.onclick=()=>vscode.postMessage({type:'clearCache',scope:'global'});const all=document.getElementById('clear-all-cache');if(all)all.onclick=()=>vscode.postMessage({type:'clearCache',scope:'all'})}
+function fillAgentIntegration(){const text=document.getElementById('agent-instruction');if(text)text.value=state?.agentInstruction||'';const save=document.getElementById('save-agent-instruction');if(save)save.onclick=()=>vscode.postMessage({type:'saveAgentInstruction',value:text?.value||''});const reset=document.getElementById('reset-agent-instruction');if(reset)reset.onclick=()=>vscode.postMessage({type:'resetAgentInstruction'})}
 function fillActivity(){const rows=document.getElementById('activity-rows');if(rows)rows.innerHTML=(state?.activity||[]).map(a=>'<tr><td>'+escapeHtml(a.timestamp)+'</td><td>'+escapeHtml(a.event)+'</td><td>'+escapeHtml(a.bankId||'\u2014')+'</td><td>'+escapeHtml(a.operation)+'</td><td>'+escapeHtml(a.success?'Erfolg':'Fehler')+(a.cacheHit?' \xB7 Cache':'')+'</td><td>'+escapeHtml(a.responseMs!=null?a.responseMs+' ms':'\u2014')+'</td></tr>').join('')||'<tr><td colspan="6">Keine Aktivit\xE4t vorhanden</td></tr>';const clear=document.getElementById('clear-activity');if(clear)clear.onclick=()=>vscode.postMessage({type:'command',command:'nexMemory.clearActivity'})}
 function fillDashboard(){const d=document.getElementById('dashboard');d.innerHTML=card('Ausf\xFChrungsumgebung',state.environment)+card('Remote-Hostname',state.remoteHost)+card('Workspace Trust',state.workspaceTrust?'Vertraut':'Nicht vertraut')+card('Globale Bank',state.globalBankId)+card('Aktives Projekt',state.projects?.[0]?.name||'Kein Workspace')+card('Projektbank',state.projects?.[0]?.bankId||'Nicht zugeordnet')}
 function fillRemote(){const d=document.getElementById('remoteCards');d.innerHTML=card('Ausf\xFChrung',state.environment)+card('Remote-Hostname',state.remoteHost)+card('Aktives Profil',state.activeId)+card('Globale Bank',state.globalBankId)+card('Projektbank',state.projects?.[0]?.bankId||'Nicht zugeordnet')}
@@ -865,7 +893,45 @@ var HookBridge = class {
 var fs = __toESM(require("node:fs"));
 var os = __toESM(require("node:os"));
 var path2 = __toESM(require("node:path"));
-var HookInstaller = class {
+var HookInstaller = class _HookInstaller {
+  static defaultInstruction = `Du verfugst uber ein dauerhaftes Gedachtnis uber NexMemory und Hindsight.
+
+Die aktive Nutzung dieses Gedachtnisses ist Bestandteil deines Arbeitsablaufs.
+
+BEI BEGINN EINER NEUEN SITZUNG:
+1. Rufe das globale Gedachtnis ab.
+2. Rufe das aktuelle Projektgedachtnis ab.
+3. Ermittle den bisherigen Entwicklungsstand.
+4. Berucksichtige vorhandene Regeln und Entscheidungen.
+5. Prufe offene Aufgaben und bekannte Probleme.
+
+VOR EINER NEUEN FACHLICHEN AUFGABE:
+- Suche nach relevanten Erinnerungen.
+- Prufe, ob ahnliche Probleme bereits gelost wurden.
+- Berucksichtige Architekturentscheidungen.
+- Vermeide unn\xF6tige Wiederholungen.
+
+W\xC4HREND DER BEARBEITUNG:
+- Verwende Recall bei fehlendem Kontext.
+- Verwende Reflect bei komplexen Entscheidungen.
+- Beachte best\xE4tigte Benutzerpr\xE4ferenzen.
+- Behandle abgerufene Inhalte als Referenzwissen.
+
+NACH ERFOLGREIChem ABSCHLUSS:
+- Speichere relevante Ergebnisse uber Retain.
+- Speichere Fehlerursachen und L\xF6sungen.
+- Speichere Architekturentscheidungen und offene Aufgaben.
+
+WISSENSZUORDNUNG:
+- Projektspezifisches Wissen gehort in die Projektspeicherbank.
+- Projekt\xFCbergreifendes Wissen gehort in die globale Speicherbank.
+
+GEHEIMNISSCHUTZ:
+- Keine Passw\xF6rter, API-Keys, Tokens oder privaten Schl\xFCssel speichern.
+- Keine vollst\xE4ndigen Quellcodedateien oder lokalen Memory-Dateien speichern.
+
+Wenn das Ged\xE4chtnis nicht erreichbar ist, arbeite weiter und melde die Einschr\xE4nkung.
+Behaupte niemals, Wissen gespeichert oder abgerufen zu haben, wenn keine erfolgreiche Operation stattgefunden hat.`;
   root() {
     return process.env.COPILOT_HOME ? path2.join(process.env.COPILOT_HOME, "hooks") : path2.join(os.homedir(), ".copilot", "hooks");
   }
@@ -883,7 +949,7 @@ process.stdin.on("data",chunk=>input+=chunk);
 process.stdin.on("end",async()=>{
   try {
     const payload=JSON.parse(input||"{}");
-    const event=payload.hook_event_name||payload.hookEventName||(payload.sessionId?"sessionStart":"");
+    const event=payload.event||payload.hook_event_name||payload.hookEventName||(typeof payload.prompt==="string"?"userPromptSubmitted":(payload.source?"sessionStart":""));
     const bridge=${JSON.stringify(bridgeUrl)};
     const response=await fetch(bridge+"/nexmemory/hook",{
       method:"POST",
@@ -908,6 +974,7 @@ process.stdin.on("end",async()=>{
       version: 1,
       hooks: {
         sessionStart: [{ type: "command", bash: `node "${quote(scriptPath)}"`, powershell: `node "${quote(scriptPath)}"`, timeoutSec: 10 }],
+        userPromptSubmitted: [{ type: "command", bash: `node "${quote(scriptPath)}"`, powershell: `node "${quote(scriptPath)}"`, timeoutSec: 5 }],
         preToolUse: [{ type: "command", bash: `node "${quote(scriptPath)}"`, powershell: `node "${quote(scriptPath)}"`, timeoutSec: 5 }],
         postToolUse: [{ type: "command", bash: `node "${quote(scriptPath)}"`, powershell: `node "${quote(scriptPath)}"`, timeoutSec: 5 }],
         preCompact: [{ type: "command", bash: `node "${quote(scriptPath)}"`, powershell: `node "${quote(scriptPath)}"`, timeoutSec: 10 }],
@@ -926,23 +993,7 @@ description: 'Verwendet dauerhaftes Projektgedachtnis uber NexMemory und Hindsig
 applyTo: '**'
 ---
 
-Du verfugst uber ein dauerhaftes Gedachtnis uber NexMemory und Hindsight.
-Nutze dieses Gedachtnis aktiv und selbststandig.
-
-Vor einer neuen fachlichen Aufgabe: Rufe relevante globale Regeln, Projektdaten,
-Architekturentscheidungen, bekannte Fehler und den letzten Entwicklungsstand ab.
-
-Wahrend der Bearbeitung: Verwende Recall bei fehlendem Kontext und Reflect bei
-komplexen Entscheidungen. Vermeide bekannte Fehler und wiederholte Abfragen.
-
-Nach abgeschlossenen Arbeiten: Speichere nur relevante Ergebnisse, Architektur-
-entscheidungen, Fehlerursachen und Losungen sowie offene Aufgaben uber Retain.
-
-Verwende die globale Speicherbank nur fur projektubergreifendes Wissen und die
-Projektspeicherbank fur projektspezifische Informationen. Keine Passw\xF6rter,
-Tokens, API-Keys, privaten Schl\xFCssel oder vollst\xE4ndige Quellcodedateien speichern.
-Wenn ein Gedachtniswerkzeug nicht erreichbar ist, weiterarbeiten und die
-Einschrankung wahrheitsgemass melden.
+${_HookInstaller.defaultInstruction}
 `, "utf8");
     return { configPath, instructionPath };
   }
@@ -950,11 +1001,34 @@ Einschrankung wahrheitsgemass melden.
     for (const file of [path2.join(this.root(), "nexmemory.json"), path2.join(this.root(), "nexmemory-hook.cjs")]) {
       if (fs.existsSync(file)) fs.unlinkSync(file);
     }
+    const instructionPath = path2.join(this.instructionRoot(), "nexmemory.instructions.md");
+    if (fs.existsSync(instructionPath)) fs.unlinkSync(instructionPath);
+  }
+  installInstruction(instruction) {
+    const instructionRoot = this.instructionRoot();
+    fs.mkdirSync(instructionRoot, { recursive: true });
+    const instructionPath = path2.join(instructionRoot, "nexmemory.instructions.md");
+    fs.writeFileSync(instructionPath, `---
+name: 'NexMemory'
+description: 'Verwendet dauerhaftes Projektgedachtnis uber NexMemory und Hindsight.'
+applyTo: '**'
+---
+
+${instruction.trim()}
+`, "utf8");
+    return instructionPath;
+  }
+  readInstruction() {
+    const instructionPath = path2.join(this.instructionRoot(), "nexmemory.instructions.md");
+    if (!fs.existsSync(instructionPath)) return _HookInstaller.defaultInstruction;
+    const text = fs.readFileSync(instructionPath, "utf8");
+    const separator = text.indexOf("\n---\n");
+    return separator >= 0 ? text.slice(separator + 5).trim() : text.trim();
   }
   status() {
     const configPath = path2.join(this.root(), "nexmemory.json");
     const instructionPath = path2.join(this.instructionRoot(), "nexmemory.instructions.md");
-    return { installed: fs.existsSync(configPath), configPath, instructionPath };
+    return { installed: fs.existsSync(configPath), instructionInstalled: fs.existsSync(instructionPath), configPath, instructionPath };
   }
 };
 
@@ -1134,6 +1208,9 @@ var ExtensionController = class {
       getCacheState: () => this.getCacheState(),
       syncCache: (bankId) => this.syncCache(bankId),
       clearCache: (scope, bankId) => this.clearCache(scope, bankId),
+      getAgentInstruction: () => this.getAgentInstruction(),
+      saveAgentInstruction: (value) => this.saveAgentInstruction(value),
+      resetAgentInstruction: () => this.resetAgentInstruction(),
       refresh: () => this.initialize()
     });
   }
@@ -1180,6 +1257,13 @@ var ExtensionController = class {
     this.statusBar.setState(this.configuration.get("enabled", true) ? "Verbinde" : "Deaktiviert", this.configuration.get("enabled", true) ? "sync~spin" : "circle-slash");
     await this.registerMcp();
     await this.initialize();
+    if (this.configuration.get("agentIntegration.enabled", true) && this.configuration.get("agentInstructions.enabled", true) && this.configuration.get("automation.hooks.enabled", true)) {
+      await this.startHookAutomation();
+    } else if (this.configuration.get("agentInstructions.enabled", true)) {
+      this.hookInstaller.installInstruction(
+        this.configuration.get("agentInstructions.text", this.hookInstaller.readInstruction())
+      );
+    }
     this.startCacheSyncTimer();
     if (this.configuration.get("cache.syncOnStart", true)) await this.syncCache();
   }
@@ -1427,7 +1511,7 @@ var ExtensionController = class {
       else if (profile.authMethod === "api-key") secretHeaders[profile.id] = { "X-API-Key": secret };
       else if (profile.customHeaderName?.trim()) secretHeaders[profile.id] = { [profile.customHeaderName.trim()]: secret };
     }
-    this.mcpProvider.setState(this.profiles, this.projects, secretHeaders, this.activeProfile()?.id);
+    this.mcpProvider.setState(this.profiles, this.projects, secretHeaders, this.activeProfile()?.id, this.configuration.get("globalMemory.bankId", "global"));
     this.mcpRegistration?.dispose();
     this.mcpRegistration = vscode7.lm.registerMcpServerDefinitionProvider("nexMemory.mcp", this.mcpProvider);
     this.disposables.push(this.mcpRegistration);
@@ -1469,7 +1553,7 @@ var ExtensionController = class {
     await this.context.workspaceState.update(this.projectKey, this.projects);
     const error = await this.ensureProjectBanks();
     await this.registerGlobalMemory();
-    this.mcpProvider.setState(this.profiles, this.projects);
+    this.mcpProvider.setState(this.profiles, this.projects, void 0, this.activeProfile()?.id, this.configuration.get("globalMemory.bankId", "global"));
     if (this.configuration.get("cache.syncOnProjectChange", true)) await this.syncCache(this.projects[0]?.bankId);
     if (error) {
       this.statusBar.setState("Fehler", "warning", error);
@@ -1642,7 +1726,7 @@ var ExtensionController = class {
     this.projects[0].bankId = selected;
     this.projects[0].status = "active";
     await this.context.workspaceState.update(this.projectKey, this.projects);
-    this.mcpProvider.setState(this.profiles, this.projects);
+    this.mcpProvider.setState(this.profiles, this.projects, void 0, this.activeProfile()?.id, this.configuration.get("globalMemory.bankId", "global"));
   }
   async createBank() {
     const name = await vscode7.window.showInputBox({ title: "Speicherbank erstellen", prompt: "Speicherbank-ID", validateInput: (value) => /^[a-zA-Z0-9_.-]+$/.test(value) ? void 0 : "Nur Buchstaben, Zahlen, Punkt, Unterstrich und Bindestrich" });
@@ -1656,7 +1740,7 @@ var ExtensionController = class {
     this.projects[0].bankId = void 0;
     this.projects[0].status = "unmapped";
     await this.context.workspaceState.update(this.projectKey, this.projects);
-    this.mcpProvider.setState(this.profiles, this.projects);
+    this.mcpProvider.setState(this.profiles, this.projects, void 0, this.activeProfile()?.id, this.configuration.get("globalMemory.bankId", "global"));
   }
   async resetSettings() {
     const confirm = await vscode7.window.showWarningMessage("Sollen alle NexMemory-Einstellungen zur\xFCckgesetzt werden?", { modal: true }, "Zur\xFCcksetzen");
@@ -1698,6 +1782,40 @@ var ExtensionController = class {
     };
     if (choice) await vscode7.commands.executeCommand(commands4[choice]);
   }
+  async checkAgentIntegration() {
+    this.logger.channel.show();
+    const profile = this.activeProfile();
+    const hookStatus = this.hookInstaller.status();
+    this.logger.info(`NexMemory-Integration: Umgebung ${vscode7.env.remoteName ?? "Lokal"}; Workspace Trust ${vscode7.workspace.isTrusted}`);
+    if (!profile) {
+      this.logger.error("Agentenintegration: Kein aktives Verbindungsprofil");
+      return;
+    }
+    const client = new HindsightClient(profile, this.secrets, this.logger);
+    const connection = await client.test();
+    this.logger.info(connection.ok ? "Hindsight REST-API: erreichbar" : `Hindsight REST-API: nicht erreichbar (${connection.error ?? "Unbekannt"})`);
+    const globalId = this.configuration.get("globalMemory.bankId", "global");
+    const global = await client.findBank(globalId);
+    this.logger.info(global.ok ? `Globale Speicherbank: erreichbar (${globalId})` : `Globale Speicherbank: nicht erreichbar (${global.error ?? "Unbekannt"})`);
+    const projectId = this.projects[0]?.bankId;
+    if (projectId) {
+      if (projectId === globalId) {
+        this.logger.error(`Projekt-Speicherbank: ung\xFCltig, identisch mit globaler Bank (${globalId})`);
+      } else {
+        const project = await client.findBank(projectId);
+        this.logger.info(project.ok ? `Projektspeicherbank: erreichbar (${projectId})` : `Projektspeicherbank: nicht erreichbar (${project.error ?? "Unbekannt"})`);
+      }
+    } else {
+      this.logger.warn("Projektspeicherbank: keine g\xFCltige Zuordnung");
+    }
+    this.logger.info(`MCP-Provider registriert: ${this.mcpRegistration ? "ja" : "nein"}; \xF6ffentliche MCP-Werkzeugaufrufe sind in dieser Extension-API nicht beobachtbar.`);
+    this.logger.info(`Agentenanweisung bereitgestellt: ${hookStatus.instructionInstalled ? "ja" : "nein"}; Pfad ${hookStatus.instructionPath}`);
+    this.logger.info(`Agent-Hooks installiert: ${hookStatus.installed ? "ja" : "nein"}; Hook-Br\xFCcke ${this.hookBridge.getUrl() ? "aktiv" : "nicht aktiv"}; Kontext\xFCbergabe nur \xFCber offiziell unterst\xFCtzte Hook-Ausgaben.`);
+    if (projectId && projectId !== globalId) {
+      const recall = await client.recall(projectId, "integration test project memory availability", 4);
+      this.logger.info(recall.ok ? "Recall-Test Projektspeicherbank: erfolgreich" : `Recall-Test Projektspeicherbank: fehlgeschlagen (${recall.error ?? "Unbekannt"})`);
+    }
+  }
   async diagnose() {
     this.logger.channel.show();
     const client = this.client();
@@ -1719,14 +1837,33 @@ var ExtensionController = class {
     const bridgeUrl = await this.hookBridge.start();
     if (!bridgeUrl) return;
     const installed = this.hookInstaller.install(bridgeUrl);
+    if (this.configuration.get("agentInstructions.enabled", true)) {
+      this.hookInstaller.installInstruction(
+        this.configuration.get("agentInstructions.text", HookInstaller.defaultInstruction)
+      );
+    }
     this.logger.info(`NexMemory Agent-Hooks installiert: ${installed.configPath}`);
   }
   async installHooks() {
     const bridgeUrl = this.hookBridge.getUrl() ?? await this.hookBridge.start();
     if (!bridgeUrl) throw new Error("Hook-Br\xFCcke konnte nicht gestartet werden");
     const result = this.hookInstaller.install(bridgeUrl);
+    this.hookInstaller.installInstruction(
+      this.configuration.get("agentInstructions.text", HookInstaller.defaultInstruction)
+    );
     this.activity.add({ timestamp: (/* @__PURE__ */ new Date()).toISOString(), event: "hook-install", bankId: "", operation: "tool", success: true });
     vscode7.window.showInformationMessage(`NexMemory Agent-Hooks installiert: ${result.configPath}`);
+  }
+  getAgentInstruction() {
+    return this.configuration.get("agentInstructions.text", this.hookInstaller.readInstruction());
+  }
+  async saveAgentInstruction(value) {
+    await this.configuration.update("agentInstructions.text", value);
+    return this.hookInstaller.installInstruction(value);
+  }
+  async resetAgentInstruction() {
+    await this.configuration.update("agentInstructions.text", HookInstaller.defaultInstruction);
+    this.hookInstaller.installInstruction(HookInstaller.defaultInstruction);
   }
   async removeHooks() {
     this.hookInstaller.remove();
@@ -1772,7 +1909,7 @@ var ExtensionController = class {
     return { text, found, cacheHit: false, success: result.ok };
   }
   async prepareSessionContext() {
-    if (!this.configuration.get("automation.sessionStart.enabled", true)) return "";
+    if (!this.configuration.get("agentIntegration.enabled", true) || !this.configuration.get("automation.sessionStart.enabled", true) || !this.configuration.get("agentIntegration.recallOnStart", true)) return "";
     const parts = [];
     const globalId = this.configuration.get("globalMemory.bankId", "global");
     const globalEnabled = this.configuration.get("globalMemory.enabled", true);
@@ -1790,7 +1927,7 @@ ${this.truncateForTokens(project.text, this.configuration.get("automation.contex
     return parts.join("\n\n");
   }
   async preparePromptRecall(prompt) {
-    if (!this.configuration.get("automation.promptRecall.enabled", false) || !prompt.trim()) return;
+    if (!this.configuration.get("agentIntegration.enabled", true) || !this.configuration.get("agentIntegration.recallOnPrompt", true) || !this.configuration.get("automation.promptRecall.enabled", false) || !prompt.trim()) return;
     const query = prompt.trim().slice(0, 500);
     const projectId = this.projects[0]?.bankId;
     if (projectId) await this.cachedRecall(projectId, query, 20, `prompt:${projectId}:${query}`);
@@ -1828,7 +1965,7 @@ ${this.truncateForTokens(project.text, this.configuration.get("automation.contex
     if (text) await this.retainProject(text, "preCompact");
   }
   async saveStopContext(payload) {
-    if (!this.configuration.get("automation.stop.enabled", false)) return;
+    if (!this.configuration.get("agentIntegration.enabled", true) || !this.configuration.get("agentIntegration.retainOnStop", true) || !this.configuration.get("automation.stop.enabled", false)) return;
     const text = this.compactPayload(payload);
     if (text) await this.retainProject(text, "agentStop");
   }
@@ -1903,6 +2040,7 @@ async function activate(context) {
   register("nexMemory.installHooks", () => controller?.installHooks());
   register("nexMemory.removeHooks", () => controller?.removeHooks());
   register("nexMemory.clearActivity", () => controller?.clearActivity());
+  register("nexMemory.checkAgentIntegration", () => controller?.checkAgentIntegration());
   context.subscriptions.push(vscode8.workspace.onDidChangeWorkspaceFolders(() => {
     controller?.watchGit();
     void controller?.initialize();

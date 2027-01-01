@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.5
+
+- MCP-Registrierung bietet getrennte globale und projektspezifische Serverdefinitionen mit Authentifizierungsheadern.
+- Bearbeitbare Agentenanweisung wird benutzerweit für kompatible Copilot-/Agent-Harnesses bereitgestellt.
+- Agent-Hooks unterstützen SessionStart, UserPromptSubmitted, Pre/Post-Tool, PreCompact und Stop/SessionEnd mit camelCase- und VS-Code-Payloads.
+- Neuer Diagnosebefehl prüft REST, Banken, MCP-Registrierung, Recall, Anweisung und Hook-Zustand getrennt.
+- MCP-Werkzeugaufrufe fremder Agentensitzungen können nur über öffentliche VS-Code-/Harness-Schnittstellen beobachtet werden; tatsächliche Aufrufbarkeit wird nicht simuliert.
+
 ## 0.3.4
 
 - Zentraler persistenter Cache unter VS-Code-`globalStorageUri`, getrennt nach Profil, Server, Mandant und Speicherbank.

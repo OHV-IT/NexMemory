@@ -33,6 +33,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   register('nexMemory.installHooks', () => controller?.installHooks());
   register('nexMemory.removeHooks', () => controller?.removeHooks());
   register('nexMemory.clearActivity', () => controller?.clearActivity());
+  register('nexMemory.checkAgentIntegration', () => controller?.checkAgentIntegration());
 
   context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(() => {
     controller?.watchGit();

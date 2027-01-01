@@ -25,6 +25,15 @@ test('Cache-Synchronisierung ist standardmäßig persistent und konfigurierbar',
   assert.equal(properties['nexMemory.cache.offlineEnabled'].default, true);
 });
 
+test('Agentenintegration ist konfigurierbar und enthält Diagnosebefehl', () => {
+  const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+  const properties = pkg.contributes.configuration.properties;
+  const commands = pkg.contributes.commands.map((entry) => entry.command);
+  assert.equal(properties['nexMemory.agentIntegration.enabled'].default, true);
+  assert.equal(properties['nexMemory.agentInstructions.enabled'].default, true);
+  assert.ok(commands.includes('nexMemory.checkAgentIntegration'));
+});
+
 test('Alle erforderlichen Hauptbefehle sind registriert', () => {
   const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
   const commands = pkg.contributes.commands.map((entry) => entry.command);

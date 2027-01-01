@@ -88,6 +88,9 @@ export class ExtensionController {
       getCacheState: () => this.getCacheState(),
       syncCache: (bankId?) => this.syncCache(bankId),
       clearCache: (scope, bankId?) => this.clearCache(scope, bankId),
+      getAgentInstruction: () => this.getAgentInstruction(),
+      saveAgentInstruction: (value) => this.saveAgentInstruction(value),
+      resetAgentInstruction: () => this.resetAgentInstruction(),
       refresh: () => this.initialize()
     });
   }
@@ -105,8 +108,16 @@ export class ExtensionController {
     this.watchGit();
     this.statusBar.setState(this.configuration.get<boolean>('enabled', true) ? 'Verbinde' : 'Deaktiviert', this.configuration.get<boolean>('enabled', true) ? 'sync~spin' : 'circle-slash');
     await this.registerMcp();
-    // Hook-Dateien werden nur über die explizite Aktion „Agent-Hooks installieren“ angelegt.
     await this.initialize();
+    if (this.configuration.get<boolean>('agentIntegration.enabled', true)
+      && this.configuration.get<boolean>('agentInstructions.enabled', true)
+      && this.configuration.get<boolean>('automation.hooks.enabled', true)) {
+      await this.startHookAutomation();
+    } else if (this.configuration.get<boolean>('agentInstructions.enabled', true)) {
+      this.hookInstaller.installInstruction(
+        this.configuration.get<string>('agentInstructions.text', this.hookInstaller.readInstruction())
+      );
+    }
     this.startCacheSyncTimer();
     if (this.configuration.get<boolean>('cache.syncOnStart', true)) await this.syncCache();
   }
@@ -383,7 +394,7 @@ export class ExtensionController {
       else if (profile.authMethod === 'api-key') secretHeaders[profile.id] = { 'X-API-Key': secret };
       else if (profile.customHeaderName?.trim()) secretHeaders[profile.id] = { [profile.customHeaderName.trim()]: secret };
     }
-    this.mcpProvider.setState(this.profiles, this.projects, secretHeaders, this.activeProfile()?.id);
+    this.mcpProvider.setState(this.profiles, this.projects, secretHeaders, this.activeProfile()?.id, this.configuration.get<string>('globalMemory.bankId', 'global'));
     this.mcpRegistration?.dispose();
     this.mcpRegistration = vscode.lm.registerMcpServerDefinitionProvider('nexMemory.mcp', this.mcpProvider);
     this.disposables.push(this.mcpRegistration);
@@ -428,7 +439,7 @@ export class ExtensionController {
       await this.context.workspaceState.update(this.projectKey, this.projects);
       const error = await this.ensureProjectBanks();
       await this.registerGlobalMemory();
-      this.mcpProvider.setState(this.profiles, this.projects);
+      this.mcpProvider.setState(this.profiles, this.projects, undefined, this.activeProfile()?.id, this.configuration.get<string>('globalMemory.bankId', 'global'));
       if (this.configuration.get<boolean>('cache.syncOnProjectChange', true)) await this.syncCache(this.projects[0]?.bankId);
       if (error) {
         this.statusBar.setState('Fehler', 'warning', error);
@@ -610,7 +621,7 @@ export class ExtensionController {
     this.projects[0]!.bankId = selected;
     this.projects[0]!.status = 'active';
     await this.context.workspaceState.update(this.projectKey, this.projects);
-    this.mcpProvider.setState(this.profiles, this.projects);
+    this.mcpProvider.setState(this.profiles, this.projects, undefined, this.activeProfile()?.id, this.configuration.get<string>('globalMemory.bankId', 'global'));
   }
 
   async createBank(): Promise<void> {
@@ -626,7 +637,7 @@ export class ExtensionController {
     this.projects[0].bankId = undefined;
     this.projects[0].status = 'unmapped';
     await this.context.workspaceState.update(this.projectKey, this.projects);
-    this.mcpProvider.setState(this.profiles, this.projects);
+    this.mcpProvider.setState(this.profiles, this.projects, undefined, this.activeProfile()?.id, this.configuration.get<string>('globalMemory.bankId', 'global'));
   }
 
   async resetSettings(): Promise<void> {
@@ -668,6 +679,41 @@ export class ExtensionController {
     if (choice) await vscode.commands.executeCommand(commands[choice]!);
   }
 
+  async checkAgentIntegration(): Promise<void> {
+    this.logger.channel.show();
+    const profile = this.activeProfile();
+    const hookStatus = this.hookInstaller.status();
+    this.logger.info(`NexMemory-Integration: Umgebung ${vscode.env.remoteName ?? 'Lokal'}; Workspace Trust ${vscode.workspace.isTrusted}`);
+    if (!profile) {
+      this.logger.error('Agentenintegration: Kein aktives Verbindungsprofil');
+      return;
+    }
+    const client = new HindsightClient(profile, this.secrets, this.logger);
+    const connection = await client.test();
+    this.logger.info(connection.ok ? 'Hindsight REST-API: erreichbar' : `Hindsight REST-API: nicht erreichbar (${connection.error ?? 'Unbekannt'})`);
+    const globalId = this.configuration.get<string>('globalMemory.bankId', 'global');
+    const global = await client.findBank(globalId);
+    this.logger.info(global.ok ? `Globale Speicherbank: erreichbar (${globalId})` : `Globale Speicherbank: nicht erreichbar (${global.error ?? 'Unbekannt'})`);
+    const projectId = this.projects[0]?.bankId;
+    if (projectId) {
+      if (projectId === globalId) {
+        this.logger.error(`Projekt-Speicherbank: ungültig, identisch mit globaler Bank (${globalId})`);
+      } else {
+        const project = await client.findBank(projectId);
+        this.logger.info(project.ok ? `Projektspeicherbank: erreichbar (${projectId})` : `Projektspeicherbank: nicht erreichbar (${project.error ?? 'Unbekannt'})`);
+      }
+    } else {
+      this.logger.warn('Projektspeicherbank: keine gültige Zuordnung');
+    }
+    this.logger.info(`MCP-Provider registriert: ${this.mcpRegistration ? 'ja' : 'nein'}; öffentliche MCP-Werkzeugaufrufe sind in dieser Extension-API nicht beobachtbar.`);
+    this.logger.info(`Agentenanweisung bereitgestellt: ${hookStatus.instructionInstalled ? 'ja' : 'nein'}; Pfad ${hookStatus.instructionPath}`);
+    this.logger.info(`Agent-Hooks installiert: ${hookStatus.installed ? 'ja' : 'nein'}; Hook-Brücke ${this.hookBridge.getUrl() ? 'aktiv' : 'nicht aktiv'}; Kontextübergabe nur über offiziell unterstützte Hook-Ausgaben.`);
+    if (projectId && projectId !== globalId) {
+      const recall = await client.recall(projectId, 'integration test project memory availability', 4);
+      this.logger.info(recall.ok ? 'Recall-Test Projektspeicherbank: erfolgreich' : `Recall-Test Projektspeicherbank: fehlgeschlagen (${recall.error ?? 'Unbekannt'})`);
+    }
+  }
+
   async diagnose(): Promise<void> {
     this.logger.channel.show();
     const client = this.client();
@@ -690,6 +736,11 @@ export class ExtensionController {
     const bridgeUrl = await this.hookBridge.start();
     if (!bridgeUrl) return;
     const installed = this.hookInstaller.install(bridgeUrl);
+    if (this.configuration.get<boolean>('agentInstructions.enabled', true)) {
+      this.hookInstaller.installInstruction(
+        this.configuration.get<string>('agentInstructions.text', HookInstaller.defaultInstruction)
+      );
+    }
     this.logger.info(`NexMemory Agent-Hooks installiert: ${installed.configPath}`);
   }
 
@@ -697,8 +748,25 @@ export class ExtensionController {
     const bridgeUrl = this.hookBridge.getUrl() ?? await this.hookBridge.start();
     if (!bridgeUrl) throw new Error('Hook-Brücke konnte nicht gestartet werden');
     const result = this.hookInstaller.install(bridgeUrl);
+    this.hookInstaller.installInstruction(
+      this.configuration.get<string>('agentInstructions.text', HookInstaller.defaultInstruction)
+    );
     this.activity.add({ timestamp: new Date().toISOString(), event: 'hook-install', bankId: '', operation: 'tool', success: true });
     vscode.window.showInformationMessage(`NexMemory Agent-Hooks installiert: ${result.configPath}`);
+  }
+
+  getAgentInstruction(): string {
+    return this.configuration.get<string>('agentInstructions.text', this.hookInstaller.readInstruction());
+  }
+
+  async saveAgentInstruction(value: string): Promise<string> {
+    await this.configuration.update('agentInstructions.text', value);
+    return this.hookInstaller.installInstruction(value);
+  }
+
+  async resetAgentInstruction(): Promise<void> {
+    await this.configuration.update('agentInstructions.text', HookInstaller.defaultInstruction);
+    this.hookInstaller.installInstruction(HookInstaller.defaultInstruction);
   }
 
   async removeHooks(): Promise<void> {
@@ -746,7 +814,9 @@ export class ExtensionController {
   }
 
   private async prepareSessionContext(): Promise<string> {
-    if (!this.configuration.get<boolean>('automation.sessionStart.enabled', true)) return '';
+    if (!this.configuration.get<boolean>('agentIntegration.enabled', true)
+      || !this.configuration.get<boolean>('automation.sessionStart.enabled', true)
+      || !this.configuration.get<boolean>('agentIntegration.recallOnStart', true)) return '';
     const parts: string[] = [];
     const globalId = this.configuration.get<string>('globalMemory.bankId', 'global');
     const globalEnabled = this.configuration.get<boolean>('globalMemory.enabled', true);
@@ -763,7 +833,10 @@ export class ExtensionController {
   }
 
   private async preparePromptRecall(prompt: string): Promise<void> {
-    if (!this.configuration.get<boolean>('automation.promptRecall.enabled', false) || !prompt.trim()) return;
+    if (!this.configuration.get<boolean>('agentIntegration.enabled', true)
+      || !this.configuration.get<boolean>('agentIntegration.recallOnPrompt', true)
+      || !this.configuration.get<boolean>('automation.promptRecall.enabled', false)
+      || !prompt.trim()) return;
     const query = prompt.trim().slice(0, 500);
     const projectId = this.projects[0]?.bankId;
     if (projectId) await this.cachedRecall(projectId, query, 20, `prompt:${projectId}:${query}`);
@@ -806,7 +879,9 @@ export class ExtensionController {
   }
 
   private async saveStopContext(payload: unknown): Promise<void> {
-    if (!this.configuration.get<boolean>('automation.stop.enabled', false)) return;
+    if (!this.configuration.get<boolean>('agentIntegration.enabled', true)
+      || !this.configuration.get<boolean>('agentIntegration.retainOnStop', true)
+      || !this.configuration.get<boolean>('automation.stop.enabled', false)) return;
     const text = this.compactPayload(payload);
     if (text) await this.retainProject(text, 'agentStop');
   }

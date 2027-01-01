@@ -43,3 +43,36 @@ test('Cache isoliert Profil, Server und Speicherbank', async () => {
   assert.equal((await cache.getDraft('home', 'http://homelab:8888', 'nexmemory', 'retain_mission')).value, 'local draft');
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('Hook-Installierer stellt Agentenanweisung und Session-Kontext-Hook bereit', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nexmemory-hooks-'));
+  process.env.COPILOT_HOME = root;
+  const compiled = esbuild.buildSync({
+    entryPoints: ['src/hooks/HookInstaller.ts'],
+    bundle: true,
+    write: false,
+    platform: 'node',
+    format: 'cjs'
+  }).outputFiles[0].text;
+  const loaded = new Module('nexmemory-hook-test', module);
+  const originalLoad = Module._load;
+  Module._load = function (name, ...args) {
+    return name === 'node:fs' ? fs : originalLoad.call(this, name, ...args);
+  };
+  try {
+    loaded._compile(compiled, 'nexmemory-hook-test.js');
+  } finally {
+    Module._load = originalLoad;
+  }
+  const installer = new loaded.exports.HookInstaller();
+  const result = installer.install('http://127.0.0.1:54321');
+  const config = JSON.parse(fs.readFileSync(result.configPath, 'utf8'));
+  assert.ok(config.hooks.sessionStart);
+  assert.ok(config.hooks.userPromptSubmitted);
+  assert.ok(config.hooks.preToolUse);
+  assert.ok(config.hooks.postToolUse);
+  assert.ok(fs.existsSync(result.instructionPath));
+  assert.match(installer.readInstruction(), /Gedachtnis/);
+  delete process.env.COPILOT_HOME;
+  fs.rmSync(root, { recursive: true, force: true });
+});

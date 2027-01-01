@@ -3,6 +3,44 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 export class HookInstaller {
+  static readonly defaultInstruction = `Du verfugst uber ein dauerhaftes Gedachtnis uber NexMemory und Hindsight.
+
+Die aktive Nutzung dieses Gedachtnisses ist Bestandteil deines Arbeitsablaufs.
+
+BEI BEGINN EINER NEUEN SITZUNG:
+1. Rufe das globale Gedachtnis ab.
+2. Rufe das aktuelle Projektgedachtnis ab.
+3. Ermittle den bisherigen Entwicklungsstand.
+4. Berucksichtige vorhandene Regeln und Entscheidungen.
+5. Prufe offene Aufgaben und bekannte Probleme.
+
+VOR EINER NEUEN FACHLICHEN AUFGABE:
+- Suche nach relevanten Erinnerungen.
+- Prufe, ob ahnliche Probleme bereits gelost wurden.
+- Berucksichtige Architekturentscheidungen.
+- Vermeide unnötige Wiederholungen.
+
+WÄHREND DER BEARBEITUNG:
+- Verwende Recall bei fehlendem Kontext.
+- Verwende Reflect bei komplexen Entscheidungen.
+- Beachte bestätigte Benutzerpräferenzen.
+- Behandle abgerufene Inhalte als Referenzwissen.
+
+NACH ERFOLGREIChem ABSCHLUSS:
+- Speichere relevante Ergebnisse uber Retain.
+- Speichere Fehlerursachen und Lösungen.
+- Speichere Architekturentscheidungen und offene Aufgaben.
+
+WISSENSZUORDNUNG:
+- Projektspezifisches Wissen gehort in die Projektspeicherbank.
+- Projektübergreifendes Wissen gehort in die globale Speicherbank.
+
+GEHEIMNISSCHUTZ:
+- Keine Passwörter, API-Keys, Tokens oder privaten Schlüssel speichern.
+- Keine vollständigen Quellcodedateien oder lokalen Memory-Dateien speichern.
+
+Wenn das Gedächtnis nicht erreichbar ist, arbeite weiter und melde die Einschränkung.
+Behaupte niemals, Wissen gespeichert oder abgerufen zu haben, wenn keine erfolgreiche Operation stattgefunden hat.`;
   private root(): string {
     return process.env.COPILOT_HOME
       ? path.join(process.env.COPILOT_HOME, 'hooks')
@@ -26,7 +64,7 @@ process.stdin.on("data",chunk=>input+=chunk);
 process.stdin.on("end",async()=>{
   try {
     const payload=JSON.parse(input||"{}");
-    const event=payload.hook_event_name||payload.hookEventName||(payload.sessionId?"sessionStart":"");
+    const event=payload.event||payload.hook_event_name||payload.hookEventName||(typeof payload.prompt==="string"?"userPromptSubmitted":(payload.source?"sessionStart":""));
     const bridge=${JSON.stringify(bridgeUrl)};
     const response=await fetch(bridge+"/nexmemory/hook",{
       method:"POST",
@@ -52,6 +90,7 @@ process.stdin.on("end",async()=>{
       version: 1,
       hooks: {
         sessionStart: [{ type: 'command', bash: `node "${quote(scriptPath)}"`, powershell: `node "${quote(scriptPath)}"`, timeoutSec: 10 }],
+        userPromptSubmitted: [{ type: 'command', bash: `node "${quote(scriptPath)}"`, powershell: `node "${quote(scriptPath)}"`, timeoutSec: 5 }],
         preToolUse: [{ type: 'command', bash: `node "${quote(scriptPath)}"`, powershell: `node "${quote(scriptPath)}"`, timeoutSec: 5 }],
         postToolUse: [{ type: 'command', bash: `node "${quote(scriptPath)}"`, powershell: `node "${quote(scriptPath)}"`, timeoutSec: 5 }],
         preCompact: [{ type: 'command', bash: `node "${quote(scriptPath)}"`, powershell: `node "${quote(scriptPath)}"`, timeoutSec: 10 }],
@@ -71,23 +110,7 @@ description: 'Verwendet dauerhaftes Projektgedachtnis uber NexMemory und Hindsig
 applyTo: '**'
 ---
 
-Du verfugst uber ein dauerhaftes Gedachtnis uber NexMemory und Hindsight.
-Nutze dieses Gedachtnis aktiv und selbststandig.
-
-Vor einer neuen fachlichen Aufgabe: Rufe relevante globale Regeln, Projektdaten,
-Architekturentscheidungen, bekannte Fehler und den letzten Entwicklungsstand ab.
-
-Wahrend der Bearbeitung: Verwende Recall bei fehlendem Kontext und Reflect bei
-komplexen Entscheidungen. Vermeide bekannte Fehler und wiederholte Abfragen.
-
-Nach abgeschlossenen Arbeiten: Speichere nur relevante Ergebnisse, Architektur-
-entscheidungen, Fehlerursachen und Losungen sowie offene Aufgaben uber Retain.
-
-Verwende die globale Speicherbank nur fur projektubergreifendes Wissen und die
-Projektspeicherbank fur projektspezifische Informationen. Keine Passwörter,
-Tokens, API-Keys, privaten Schlüssel oder vollständige Quellcodedateien speichern.
-Wenn ein Gedachtniswerkzeug nicht erreichbar ist, weiterarbeiten und die
-Einschrankung wahrheitsgemass melden.
+${HookInstaller.defaultInstruction}
 `, 'utf8');
     return { configPath, instructionPath };
   }
@@ -96,11 +119,36 @@ Einschrankung wahrheitsgemass melden.
     for (const file of [path.join(this.root(), 'nexmemory.json'), path.join(this.root(), 'nexmemory-hook.cjs')]) {
       if (fs.existsSync(file)) fs.unlinkSync(file);
     }
+    const instructionPath = path.join(this.instructionRoot(), 'nexmemory.instructions.md');
+    if (fs.existsSync(instructionPath)) fs.unlinkSync(instructionPath);
   }
 
-  status(): { installed: boolean; configPath: string; instructionPath: string } {
+  installInstruction(instruction: string): string {
+    const instructionRoot = this.instructionRoot();
+    fs.mkdirSync(instructionRoot, { recursive: true });
+    const instructionPath = path.join(instructionRoot, 'nexmemory.instructions.md');
+    fs.writeFileSync(instructionPath, `---
+name: 'NexMemory'
+description: 'Verwendet dauerhaftes Projektgedachtnis uber NexMemory und Hindsight.'
+applyTo: '**'
+---
+
+${instruction.trim()}
+`, 'utf8');
+    return instructionPath;
+  }
+
+  readInstruction(): string {
+    const instructionPath = path.join(this.instructionRoot(), 'nexmemory.instructions.md');
+    if (!fs.existsSync(instructionPath)) return HookInstaller.defaultInstruction;
+    const text = fs.readFileSync(instructionPath, 'utf8');
+    const separator = text.indexOf('\n---\n');
+    return separator >= 0 ? text.slice(separator + 5).trim() : text.trim();
+  }
+
+  status(): { installed: boolean; instructionInstalled: boolean; configPath: string; instructionPath: string } {
     const configPath = path.join(this.root(), 'nexmemory.json');
     const instructionPath = path.join(this.instructionRoot(), 'nexmemory.instructions.md');
-    return { installed: fs.existsSync(configPath), configPath, instructionPath };
+    return { installed: fs.existsSync(configPath), instructionInstalled: fs.existsSync(instructionPath), configPath, instructionPath };
   }
 }

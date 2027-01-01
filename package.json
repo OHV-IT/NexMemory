@@ -2,7 +2,7 @@
   "name": "nexmemory",
   "displayName": "NexMemory",
   "description": "Projektbezogene KI-Erinnerungen mit einem zentralen Hindsight-Server",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "publisher": "nexsuite",
   "license": "MIT",
   "extensionKind": [
@@ -120,6 +120,11 @@
       {
         "command": "nexMemory.resetSettings",
         "title": "NexMemory: Einstellungen zurücksetzen",
+        "category": "NexMemory"
+      },
+      {
+        "command": "nexMemory.checkAgentIntegration",
+        "title": "NexMemory: Agentenintegration überprüfen",
         "category": "NexMemory"
       },
       {
@@ -421,6 +426,42 @@
           "default": true,
           "scope": "window",
           "description": "Offline-Modus aktivieren"
+        },
+        "nexMemory.agentIntegration.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Automatische Gedächtnisintegration im Agenten aktivieren"
+        },
+        "nexMemory.agentInstructions.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Benutzerweite Agentenanweisung bereitstellen"
+        },
+        "nexMemory.agentInstructions.text": {
+          "type": "string",
+          "default": "",
+          "scope": "window",
+          "description": "Bearbeitbare NexMemory-Agentenanweisung"
+        },
+        "nexMemory.agentIntegration.recallOnStart": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Beim Sitzungsstart das Gedächtnis abrufen"
+        },
+        "nexMemory.agentIntegration.recallOnPrompt": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Vor neuen Aufgaben relevantes Gedächtnis abrufen"
+        },
+        "nexMemory.agentIntegration.retainOnStop": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Relevante Informationen am Agentenende sichern"
         }
       }
     }
