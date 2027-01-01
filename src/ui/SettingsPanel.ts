@@ -1,0 +1,225 @@
+import * as vscode from 'vscode';
+import { ConfigurationService } from '../configuration/ConfigurationService';
+import { ConnectionProfile, ProjectInfo } from '../types';
+
+interface SettingsCallbacks {
+  getProfiles(): ConnectionProfile[];
+  saveProfiles(profiles: ConnectionProfile[], activeId: string): Promise<void>;
+  testProfile(profile: ConnectionProfile, apiKey?: string): Promise<{ ok: boolean; status?: number; error?: string }>;
+  setApiKey(profileId: string, value: string): Promise<void>;
+  removeApiKey(profileId: string): Promise<void>;
+  listBanks(profileId?: string): Promise<unknown[]>;
+  loadMission(bankId: string, mission: 'retain_mission' | 'observations_mission' | 'reflect_mission'): Promise<string>;
+  saveMission(bankId: string, mission: 'retain_mission' | 'observations_mission' | 'reflect_mission', value: string): Promise<void>;
+  getProjects(): ProjectInfo[];
+  refresh(): Promise<void>;
+}
+
+export class SettingsPanel {
+  private panel: vscode.WebviewPanel | undefined;
+
+  constructor(
+    private readonly extensionUri: vscode.Uri,
+    private readonly configuration: ConfigurationService,
+    private readonly callbacks: SettingsCallbacks
+  ) {}
+
+  open(section = 'Übersicht'): void {
+    if (this.panel) {
+      this.panel.reveal();
+      void this.panel.webview.postMessage({ type: 'navigate', section });
+      return;
+    }
+    this.panel = vscode.window.createWebviewPanel(
+      'nexMemorySettings',
+      'NexMemory Einstellungen',
+      vscode.ViewColumn.One,
+      { enableScripts: true, retainContextWhenHidden: true }
+    );
+    this.panel.webview.html = this.html();
+    this.panel.webview.onDidReceiveMessage((message) => void this.onMessage(message));
+    this.panel.onDidDispose(() => { this.panel = undefined; });
+  }
+
+  private async onMessage(message: unknown): Promise<void> {
+    if (!message || typeof message !== 'object') return;
+    const request = message as {
+      type?: string; profile?: ConnectionProfile; profiles?: ConnectionProfile[];
+      activeId?: string; profileId?: string; apiKey?: string;
+      bankId?: string; mission?: 'retain_mission' | 'observations_mission' | 'reflect_mission'; value?: string;
+      section?: string;
+    };
+    if (request.type === 'getState') {
+      await this.sendState();
+      return;
+    }
+    if (request.type === 'saveProfiles' && request.profiles) {
+      await this.callbacks.saveProfiles(request.profiles, request.activeId ?? request.profiles[0]?.id ?? 'default');
+      await this.sendState();
+      await this.panel?.webview.postMessage({ type: 'notice', text: 'Einstellungen gespeichert.', level: 'success' });
+      return;
+    }
+    if (request.type === 'testProfile' && request.profile) {
+      const result = await this.callbacks.testProfile(request.profile, request.apiKey);
+      await this.panel?.webview.postMessage({ type: 'testResult', result });
+      return;
+    }
+    if (request.type === 'setApiKey' && request.profileId) {
+      const value = await vscode.window.showInputBox({
+        title: 'NexMemory API-Key',
+        prompt: 'API-Key sicher in SecretStorage hinterlegen',
+        password: true,
+        ignoreFocusOut: true
+      });
+      if (value) await this.callbacks.setApiKey(request.profileId, value);
+      await this.sendState();
+      return;
+    }
+    if (request.type === 'removeApiKey' && request.profileId) {
+      await this.callbacks.removeApiKey(request.profileId);
+      await this.sendState();
+      return;
+    }
+    if (request.type === 'setSetting' && (message as { key?: string }).key) {
+      const key = (message as { key: string }).key;
+      const value = (message as { value: unknown }).value;
+      await this.configuration.update(key, value);
+      await this.callbacks.refresh();
+      await this.sendState();
+      return;
+    }
+    if (request.type === 'listBanks') {
+      const banks = await this.callbacks.listBanks(request.profileId);
+      await this.panel?.webview.postMessage({ type: 'banks', banks });
+      return;
+    }
+    if (request.type === 'loadMission' && request.bankId && request.mission) {
+      const value = await this.callbacks.loadMission(request.bankId, request.mission);
+      await this.panel?.webview.postMessage({ type: 'mission', mission: request.mission, value });
+      return;
+    }
+    if (request.type === 'saveMission' && request.bankId && request.mission && typeof request.value === 'string') {
+      try {
+        await this.callbacks.saveMission(request.bankId, request.mission, request.value);
+        await this.panel?.webview.postMessage({ type: 'notice', text: 'Mission auf dem Server gespeichert.', level: 'success' });
+      } catch (error) {
+        const text = error instanceof Error ? error.message : 'Mission konnte nicht gespeichert werden.';
+        await this.panel?.webview.postMessage({ type: 'notice', text, level: 'error' });
+      }
+      return;
+    }
+    if (request.type === 'command') {
+      const command = (message as { command?: string }).command;
+      if (command) await vscode.commands.executeCommand(command);
+    }
+  }
+
+  private async sendState(): Promise<void> {
+    const profiles = this.callbacks.getProfiles();
+    const activeId = this.configuration.get<string>('activeProfile', 'default');
+    const projects = this.callbacks.getProjects();
+    await this.panel?.webview.postMessage({
+      type: 'state',
+      state: {
+        profiles,
+        activeId,
+        projects,
+        environment: vscode.env.remoteName ? `Remote: ${vscode.env.remoteName}` : 'Lokal',
+        remoteHost: vscode.env.remoteName ?? '—',
+        workspaceTrust: vscode.workspace.isTrusted,
+        enabled: this.configuration.get<boolean>('enabled', true),
+        autoInitialize: this.configuration.get<boolean>('autoInitialize', true),
+        autoCreateBank: this.configuration.get<boolean>('autoCreateBank', true),
+        autoRegisterMcp: this.configuration.get<boolean>('autoRegisterMcp', true),
+        requireTrust: this.configuration.get<boolean>('security.requireWorkspaceTrust', true),
+        globalBankId: this.configuration.get<string>('globalMemory.bankId', 'global'),
+        globalEnabled: this.configuration.get<boolean>('globalMemory.enabled', true),
+        projectEnabled: this.configuration.get<boolean>('projectMemory.enabled', true)
+      }
+    });
+  }
+
+  private html(): string {
+    const csp = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline';";
+    return `<!doctype html>
+<html lang="de"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="${csp}">
+<meta name="viewport" content="width=device-width, initial-scale=1"><style>
+:root{color-scheme:light dark}*{box-sizing:border-box}body{margin:0;font-family:var(--vscode-font-family);font-size:var(--vscode-font-size);color:var(--vscode-foreground);background:var(--vscode-editor-background)}
+.shell{display:grid;grid-template-columns:232px minmax(0,1fr);height:100vh}.nav{border-right:1px solid var(--vscode-widget-border);padding:10px;overflow:auto}.nav h1{font-size:16px;margin:8px}.search{width:100%;margin:4px 0 10px;padding:7px;border:1px solid var(--vscode-input-border);background:var(--vscode-input-background);color:var(--vscode-input-foreground)}.group>button{width:100%;border:0;background:transparent;color:var(--vscode-foreground);text-align:left;padding:8px;font-weight:600}.group-items{padding-left:8px}.nav-item{display:block;width:100%;border:0;background:transparent;color:var(--vscode-foreground);text-align:left;padding:7px 9px;border-radius:4px}.nav-item.active{background:var(--vscode-list-activeSelectionBackground);color:var(--vscode-list-activeSelectionForeground)}main{min-width:0;overflow:auto;padding:22px 28px 88px}.page{display:none}.page.active{display:block}.page h2{font-size:20px;margin:0 0 16px}.page h3{font-size:14px;margin:0 0 10px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.card{border:1px solid var(--vscode-widget-border);border-radius:6px;padding:14px;background:var(--vscode-editorWidget-background)}.card h3{color:var(--vscode-descriptionForeground)}.form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}.field label{display:block;margin-bottom:5px;font-weight:600}.field input,.field select,.field textarea{width:100%;border:1px solid var(--vscode-input-border);background:var(--vscode-input-background);color:var(--vscode-input-foreground);padding:8px;border-radius:3px}.field textarea{min-height:220px;resize:vertical}.hint{display:block;margin-top:5px;color:var(--vscode-descriptionForeground);font-size:12px}.row{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--vscode-widget-border);padding:10px 0}.actions{display:flex;gap:8px;flex-wrap:wrap}.actionbar{position:fixed;left:232px;right:0;bottom:0;border-top:1px solid var(--vscode-widget-border);background:var(--vscode-editor-background);padding:10px 28px}.actionbar button,.btn{border:1px solid var(--vscode-button-border,transparent);background:var(--vscode-button-background);color:var(--vscode-button-foreground);padding:7px 11px;border-radius:3px}.btn.secondary{background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground)}button:disabled{opacity:.45}.tabs{display:flex;gap:4px;border-bottom:1px solid var(--vscode-widget-border);margin-bottom:14px}.tab{border:0;background:transparent;color:var(--vscode-foreground);padding:8px 10px}.tab.active{border-bottom:2px solid var(--vscode-focusBorder)}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--vscode-widget-border)}.notice{position:fixed;right:18px;bottom:58px;max-width:420px;border:1px solid var(--vscode-widget-border);background:var(--vscode-editorWidget-background);padding:10px;border-radius:4px}.notice.error{border-color:var(--vscode-errorForeground)}@media(max-width:720px){.shell{grid-template-columns:52px minmax(0,1fr)}.nav h1,.search,.group>button,.nav-item span{display:none}.group-items{padding:0}.nav-item{font-size:18px;text-align:center}.actionbar{left:52px;padding:10px 12px}main{padding:16px 12px 88px}}
+</style></head><body><div class="shell"><aside class="nav"><h1>NexMemory</h1><input id="search" class="search" placeholder="Einstellungen durchsuchen"><div id="nav"></div></aside><main id="main"></main></div><div class="actionbar"><div class="actions"><button id="save" class="btn" disabled>Speichern</button><button id="discard" class="btn secondary" disabled>Änderungen verwerfen</button><button id="reset" class="btn secondary">Standardwerte wiederherstellen</button></div></div><div id="notice"></div><script>
+const vscode=acquireVsCodeApi();let state=null,profiles=[],dirty=false,active='Übersicht';
+const groups=[
+['ÜBERSICHT',['Dashboard']],
+['VERBINDUNGEN',['Hindsight-Server','Verbindungsprofile','Remote-Entwicklung']],
+['GEDÄCHTNIS',['Globales Gedächtnis','Projektgedächtnis','Speicherbanken','Missionen und Direktiven','Vorlagen']],
+['INTEGRATION',['MCP-Server','Agentenanweisungen','Automatisierung']],
+['SYSTEM',['Allgemein','Sicherheit','Diagnose','Erweitert','Über NexMemory']]
+];
+function escapeHtml(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function field(label,key,value,options={}){const type=options.type||'text';return '<div class="field"><label for="'+escapeHtml(key)+'">'+escapeHtml(label)+'</label>'+('<textarea'?(type==='textarea'?'<textarea id="'+escapeHtml(key)+'" data-key="'+escapeHtml(key)+'">'+escapeHtml(value||'')+'</textarea>':'<input id="'+escapeHtml(key)+'" data-key="'+escapeHtml(key)+'" type="'+escapeHtml(type)+'" value="'+escapeHtml(value||'')+'">'):'')+(options.hint?'<span class="hint">'+escapeHtml(options.hint)+'</span>':'')+'</div>'}
+function card(title,value){return '<div class="card"><h3>'+escapeHtml(title)+'</h3><div>'+escapeHtml(value)+'</div></div>'}
+function boolRow(label,key,value){return '<div class="row"><div><strong>'+escapeHtml(label)+'</strong></div><input type="checkbox" data-setting="'+escapeHtml(key)+'" '+(value?'checked':'')+'></div>'}
+function navMarkup(){let h='';for(const [name,items] of groups){h+='<div class="group" data-group="'+escapeHtml(name)+'"><button type="button"><span>'+escapeHtml(name)+'</span></button><div class="group-items">';for(const item of items)h+='<button type="button" class="nav-item" data-page="'+escapeHtml(item)+'"><span>'+escapeHtml(item)+'</span></button>';h+='</div></div>'}document.getElementById('nav').innerHTML=h;for(const b of document.querySelectorAll('.nav-item'))b.onclick=()=>navigate(b.dataset.page);for(const g of document.querySelectorAll('.group>button'))g.onclick=()=>{const open=g.parentElement.classList.toggle('open');document.querySelectorAll('.group').forEach(x=>{if(x!==g.parentElement)x.classList.remove('open')});if(open)g.parentElement.querySelector('.group-items').style.display='block';document.querySelectorAll('.group-items').forEach(x=>{if(!x.parentElement.classList.contains('open'))x.style.display='none'})};document.querySelectorAll('.group').forEach((g,i)=>g.classList.toggle('open',i===0));document.querySelectorAll('.group-items').forEach((x,i)=>x.style.display=i===0?'block':'none')}
+function navigate(page){
+  if(dirty&&page!==active&& !confirm('Ungespeicherte Änderungen verwerfen und die Seite wechseln?')) return;
+  active=page;
+  dirty=false;
+  updateDirty();
+  document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
+  renderPage(page);
+}
+function renderPage(page){let h='';
+if(page==='Dashboard')h='<h2>Übersicht</h2><div class="grid" id="dashboard"></div><div class="actions" style="margin-top:14px"><button class="btn" data-command="nexMemory.testConnection">Verbindung testen</button><button class="btn" data-command="nexMemory.redetectProject">Projekt neu erkennen</button><button class="btn" data-command="nexMemory.runDiagnostics">Diagnose öffnen</button></div>';
+else if(page==='Hindsight-Server'||page==='Verbindungsprofile')h=connectionPage();
+else if(page==='Remote-Entwicklung')h='<h2>Remote-Entwicklung</h2><div class="grid" id="remoteCards"></div>'+boolRow('Remote-Unterstützung','nexMemory.remote.enabled',state?.remoteEnabled??true);
+else if(page==='Globales Gedächtnis')h=globalPage();
+else if(page==='Projektgedächtnis')h=projectPage();
+else if(page==='Speicherbanken')h=banksPage();
+else if(page==='Missionen und Direktiven')h=missionPage();
+else if(page==='Vorlagen')h='<h2>Vorlagen</h2><div class="card"><h3>Standardvorlagen</h3><p class="hint">Globale und projektspezifische Vorlagen werden beim Speichern einer neuen Speicherbank ausgewählt. Keine bestehende Bank wird bei einer Änderung automatisch überschrieben.</p><select id="template"><option>Globales Gedächtnis</option><option>Allgemeines Softwareprojekt</option><option>Oracle APEX</option><option>Oracle PL/SQL</option><option>PostgreSQL</option><option>Python/FastAPI</option><option>TypeScript</option><option>Webentwicklung</option><option>Docker und Infrastruktur</option><option>VS-Code-Erweiterung</option></select></div>';
+else if(page==='MCP-Server')h='<h2>MCP-Server</h2><div class="actions"><button class="btn" data-command="nexMemory.refreshMcp">MCP aktualisieren</button></div><p class="hint">Registrierung erfolgt über die VS-Code-MCP-Provider-API; eine aktive Sitzung wird nicht vorgetäuscht.</p>';
+else if(page==='Agentenanweisungen')h='<h2>Agentenanweisungen</h2><div class="card"><h3>Dauerhafte Arbeitsweise</h3><p>Vor komplexen Aufgaben relevante Erinnerungen abrufen. Globale und projektspezifische Regeln berücksichtigen. Nach abgeschlossenen Änderungen neue dauerhafte Erkenntnisse speichern.</p></div>';
+else if(page==='Automatisierung')h='<h2>Automatisierung</h2>'+boolRow('Projekte automatisch erkennen','nexMemory.autoInitialize',state?.autoInitialize??true)+boolRow('Speicherbanken automatisch erstellen','nexMemory.autoCreateBank',state?.autoCreateBank??true)+boolRow('MCP automatisch registrieren','nexMemory.autoRegisterMcp',state?.autoRegisterMcp??true);
+else if(page==='Allgemein')h='<h2>Allgemein</h2>'+boolRow('Erweiterung aktiviert','nexMemory.enabled',state?.enabled??true)+'<div class="form-grid">'+field('Ausgabesprache','nexMemory.memory.language','de',{hint:'Standard: Deutsch'})+'<div></div></div>';
+else if(page==='Sicherheit')h='<h2>Sicherheit</h2>'+boolRow('Workspace Trust erforderlich','nexMemory.security.requireWorkspaceTrust',state?.requireTrust??true)+boolRow('Geheimnisschutz','nexMemory.security.secretProtection',true)+'<p class="hint">API-Keys werden ausschließlich in SecretStorage gespeichert.</p>';
+else if(page==='Diagnose')h='<h2>Diagnose</h2><div class="actions"><button class="btn" data-command="nexMemory.runDiagnostics">Diagnose ausführen</button><button class="btn secondary" data-command="nexMemory.openLog">Protokoll öffnen</button></div>';
+else if(page==='Erweitert')h='<h2>Erweitert</h2>'+boolRow('Benachrichtigungen','nexMemory.notifications.enabled',true)+'<div class="form-grid">'+field('Verbindungs-Timeout','nexMemory.connection.timeout','15000',{type:'number'})+field('Wiederholungsversuche','nexMemory.connection.maxRetries','3',{type:'number'})+'</div>';
+else h='<h2>Über NexMemory</h2><div class="card"><h3>Version 0.2.0</h3><p>Unabhängige VS-Code-Erweiterung für projektbezogene Hindsight-Speicherbanken.</p></div>';
+document.getElementById('main').innerHTML='<section class="page active">'+h+'</section>';
+bindPage();
+if(page==='Dashboard'&&state)fillDashboard();
+if(page==='Remote-Entwicklung'&&state)fillRemote();
+if(page==='Speicherbanken')loadBanks();
+if(page==='Missionen und Direktiven')loadMission();
+}
+function connectionPage(){const p=profiles[0]||{id:'default',name:'Standard',serverUrl:'',apiBasePath:'/v1/default',mcpBasePath:'/mcp',authMethod:'none',timeout:15000,maxRetries:3,enabled:true};return '<h2>Hindsight-Server</h2><div class="form-grid">'+field('Profilname','profile-name',p.name)+'<div></div>'+field('Server-URL','profile-url',p.serverUrl,{hint:'Zum Beispiel http://hindsight:8888'})+field('API-Basispfad','profile-api',p.apiBasePath,{hint:'/v1/default'})+field('MCP-Basispfad','profile-mcp',p.mcpBasePath,{hint:'/mcp'})+field('Timeout (ms)','profile-timeout',p.timeout,{type:'number'})+field('Wiederholungsversuche','profile-retries',p.maxRetries,{type:'number'})+'<div class="field"><label for="profile-auth">Authentifizierung</label><select id="profile-auth"><option value="none" '+(p.authMethod==='none'?'selected':'')+'>Keine Authentifizierung</option><option value="bearer" '+(p.authMethod==='bearer'?'selected':'')+'>Bearer Token</option><option value="api-key" '+(p.authMethod==='api-key'?'selected':'')+'>API-Key Header</option><option value="custom" '+(p.authMethod==='custom'?'selected':'')+'>Benutzerdefinierter Header</option></select></div>'+field('Name des benutzerdefinierten Headers','profile-header',p.customHeaderName||'','')+'</div><div class="actions" style="margin-top:14px"><button class="btn" id="set-key">API-Key hinterlegen</button><button class="btn secondary" id="remove-key">API-Key entfernen</button><button class="btn" id="test-profile">Verbindung testen</button><button class="btn" id="save-profile">Als Profil speichern</button></div><div id="connection-result" class="hint"></div>'}
+function globalPage(){return '<h2>Globales Gedächtnis</h2>'+boolRow('Globales Gedächtnis aktivieren','nexMemory.globalMemory.enabled',state?.globalEnabled??true)+field('Speicherbank-ID','nexMemory.globalMemory.bankId',state?.globalBankId||'global',{hint:'Standard: global'})+'<div class="actions" style="margin-top:14px"><button class="btn" id="load-banks">Speicherbanken laden</button><select id="global-bank"></select></div>'}
+function projectPage(){const p=state?.projects?.[0];return '<h2>Projektgedächtnis</h2>'+boolRow('Projektgedächtnis aktivieren','nexMemory.projectMemory.enabled',state?.projectEnabled??true)+card('Erkanntes Projekt',p?.name||'Kein Workspace')+card('Projekt-ID',p?.projectId||'Nicht erkannt')+card('Projektbank',p?.bankId||'Nicht zugeordnet')+card('Ausführung',state?.environment||'Lokal')+'<div class="actions" style="margin-top:14px"><button class="btn" data-command="nexMemory.redetectProject">Projekt neu erkennen</button><button class="btn" data-command="nexMemory.selectBank">Speicherbank auswählen</button></div>'}
+function banksPage(){return '<h2>Speicherbanken</h2><div class="actions"><button class="btn" id="refresh-banks">Aktualisieren</button><button class="btn" data-command="nexMemory.createBank">Neue Speicherbank</button></div><table><thead><tr><th>ID</th><th>Beschreibung</th></tr></thead><tbody id="bank-rows\"><tr><td colspan=\"2\">Noch nicht geladen</td></tr></tbody></table>'}
+function missionPage(){return '<h2>Missionen und Direktiven</h2><div class="tabs"><button class="tab active" data-mission="retain_mission">Retain</button><button class="tab" data-mission="observations_mission">Observations</button><button class="tab" data-mission="reflect_mission">Reflect</button><button class="tab" data-mission="directives">Direktiven</button></div><div id="mission-editor"></div>'}
+function missionEditor(mission){const templates={retain_mission:'Extrahiere langfristig relevantes Wissen über den Benutzer, seine Arbeitsweisen, technischen Präferenzen, Infrastruktur, Entwicklungsrichtlinien, Sicherheitsanforderungen, Architekturentscheidungen und wiederverwendbare Problemlösungen. Unterscheide bestätigte Fakten, verbindliche Anweisungen und Annahmen. Ignoriere temporäre Aufgaben, irrelevante Inhalte und sensible Zugangsdaten.',observations_mission:'Analysiere gespeicherte Fakten, erkenne langfristige Muster und konsolidierte Zusammenhänge. Erkenne widersprüchliche und veraltete Erkenntnisse. Leite keine allgemeinen Regeln aus einzelnen Ereignissen ab. Formuliere Beobachtungen auf Deutsch.',reflect_mission:'Nutze vorhandenes Wissen für präzise, praxisorientierte und aktuelle Antworten. Berücksichtige Benutzerpräferenzen, Infrastruktur, Sicherheitsrichtlinien und Architekturentscheidungen. Erkenne Widersprüche und erfinde keine fehlenden Informationen.'};if(mission==='directives')return '<p class="hint">Direktivenverwaltung erfordert eine serverseitig unterstützte Direktiven-Funktion. Diese Ansicht führt keine fremden Speicherbankdaten oder Löschungen aus.</p>';return '<div class="actions"><button class="btn" id="load-mission">Vom Server laden</button><button class="btn" id="save-mission">Mission speichern</button><button class="btn secondary" id="default-mission">Deutsche Vorlage laden</button></div><textarea id="mission-text" style="width:100%;min-height:260px;margin-top:12px" data-mission="'+mission+'"></textarea><div class="hint" id="mission-count"></div>'}
+function bindPage(){document.querySelectorAll('[data-command]').forEach(b=>b.onclick=()=>vscode.postMessage({type:'command',command:b.dataset.command}));document.querySelectorAll('[data-setting]').forEach(b=>b.onchange=()=>{dirty=true;updateDirty();vscode.postMessage({type:'setSetting',key:b.dataset.setting,value:b.type==='checkbox'?b.checked:b.value})});document.querySelectorAll('[data-key]').forEach(b=>b.oninput=()=>{dirty=true;updateDirty()});
+const setKey=document.getElementById('set-key');if(setKey)setKey.onclick=()=>vscode.postMessage({type:'setApiKey',profileId:currentProfile().id});const remove=document.getElementById('remove-key');if(remove)remove.onclick=()=>vscode.postMessage({type:'removeApiKey',profileId:currentProfile().id});const test=document.getElementById('test-profile');if(test)test.onclick=testProfile;const save=document.getElementById('save-profile');if(save)save.onclick=saveProfile;
+const loadBanks=document.getElementById('load-banks');if(loadBanks)loadBanks.onclick=loadGlobalBanks;const refresh=document.getElementById('refresh-banks');if(refresh)refresh.onclick=loadBanks;
+document.querySelectorAll('[data-mission]').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t===b));document.getElementById('mission-editor').innerHTML=missionEditor(b.dataset.mission);bindMission(b.dataset.mission)});
+}
+function currentProfile(){const name=document.getElementById('profile-name')?.value||'Standard';const id=name.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')||'default';return{id,name,serverUrl:document.getElementById('profile-url')?.value||'',apiBasePath:document.getElementById('profile-api')?.value||'/v1/default',mcpBasePath:document.getElementById('profile-mcp')?.value||'/mcp',authMethod:document.getElementById('profile-auth')?.value||'none',timeout:Number(document.getElementById('profile-timeout')?.value||15000),maxRetries:Number(document.getElementById('profile-retries')?.value||3),enabled:true,customHeaderName:document.getElementById('profile-header')?.value||''}}
+async function testProfile(){const p=currentProfile();const valid=p.serverUrl.startsWith('http://')||p.serverUrl.startsWith('https://');if(!valid){document.getElementById('connection-result').textContent='Bitte eine gültige http://- oder https://-Server-URL eingeben.';return}dirty=false;updateDirty();vscode.postMessage({type:'testProfile',profile:p})}
+function saveProfile(){const p=currentProfile();const valid=p.serverUrl.startsWith('http://')||p.serverUrl.startsWith('https://');if(!valid){document.getElementById('connection-result').textContent='Bitte eine gültige http://- oder https://-Server-URL eingeben.';return}profiles=[p];vscode.postMessage({type:'saveProfiles',profiles,activeId:p.id});dirty=false;updateDirty()}
+function loadGlobalBanks(){vscode.postMessage({type:'listBanks'})}
+function loadBanks(){vscode.postMessage({type:'listBanks'})}
+function loadMission(){document.getElementById('mission-editor').innerHTML=missionEditor('retain_mission');bindMission('retain_mission')}
+function bindMission(mission){if(mission==='directives')return;const text=document.getElementById('mission-text');if(text)text.oninput=()=>{dirty=true;updateDirty();document.getElementById('mission-count').textContent=text.value.length+' Zeichen'};const load=document.getElementById('load-mission');if(load)load.onclick=()=>{const bank=state?.globalBankId||'global';vscode.postMessage({type:'loadMission',bankId:bank,mission});};const save=document.getElementById('save-mission');if(save)save.onclick=()=>vscode.postMessage({type:'saveMission',bankId:state?.globalBankId||'global',mission,value:text.value});const def=document.getElementById('default-mission');if(def)def.onclick=()=>{const templates={retain_mission:'Extrahiere langfristig relevantes Wissen über den Benutzer, seine Arbeitsweisen, technischen Präferenzen, Infrastruktur, Entwicklungsrichtlinien, Sicherheitsanforderungen, Architekturentscheidungen und wiederverwendbare Problemlösungen. Unterscheide bestätigte Fakten, verbindliche Anweisungen und Annahmen. Ignoriere temporäre Aufgaben, irrelevante Inhalte und sensible Zugangsdaten.',observations_mission:'Analysiere gespeicherte Fakten, erkenne langfristige Muster und konsolidierte Zusammenhänge. Erkenne widersprüchliche und veraltete Erkenntnisse. Leite keine allgemeinen Regeln aus einzelnen Ereignissen ab. Formuliere Beobachtungen auf Deutsch.',reflect_mission:'Nutze vorhandenes Wissen für präzise, praxisorientierte und aktuelle Antworten. Berücksichtige Benutzerpräferenzen, Infrastruktur, Sicherheitsrichtlinien und Architekturentscheidungen. Erkenne Widersprüche und erfinde keine fehlenden Informationen.'};text.value=templates[mission];text.oninput();}}
+function fillDashboard(){const d=document.getElementById('dashboard');d.innerHTML=card('Ausführungsumgebung',state.environment)+card('Remote-Hostname',state.remoteHost)+card('Workspace Trust',state.workspaceTrust?'Vertraut':'Nicht vertraut')+card('Globale Bank',state.globalBankId)+card('Aktives Projekt',state.projects?.[0]?.name||'Kein Workspace')+card('Projektbank',state.projects?.[0]?.bankId||'Nicht zugeordnet')}
+function fillRemote(){const d=document.getElementById('remoteCards');d.innerHTML=card('Ausführung',state.environment)+card('Remote-Hostname',state.remoteHost)+card('Aktives Profil',state.activeId)+card('Globale Bank',state.globalBankId)+card('Projektbank',state.projects?.[0]?.bankId||'Nicht zugeordnet')}
+function updateDirty(){document.getElementById('save').disabled=!dirty;document.getElementById('discard').disabled=!dirty}
+document.getElementById('save').onclick=()=>{document.querySelectorAll('[data-setting]').forEach(b=>vscode.postMessage({type:'setSetting',key:b.dataset.setting,value:b.type==='checkbox'?b.checked:b.value}));dirty=false;updateDirty()}
+document.getElementById('discard').onclick=()=>{dirty=false;updateDirty();renderPage(active)}
+document.getElementById('reset').onclick=()=>{if(confirm('Standardwerte wiederherstellen?'))vscode.postMessage({type:'command',command:'nexMemory.resetSettings'})}
+document.getElementById('search').oninput=e=>{const q=e.target.value.toLowerCase();document.querySelectorAll('.nav-item').forEach(b=>b.hidden=!!q&&!b.textContent.toLowerCase().includes(q))}
+window.addEventListener('message',event=>{const m=event.data;if(m.type==='navigate')navigate(m.section);if(m.type==='state'){state=m.state;profiles=m.state.profiles||[];renderPage(active)}if(m.type==='testResult'){const r=m.result;const el=document.getElementById('connection-result');if(el)el.textContent=r.ok?'Server erreichbar. API und Speicherbanken konnten geprüft werden.':('Verbindung fehlgeschlagen: '+(r.error||'Unbekannter Fehler'))}if(m.type==='banks'){const rows=document.getElementById('bank-rows');const select=document.getElementById('global-bank');if(rows)rows.innerHTML=(m.banks||[]).length?(m.banks||[]).map(b=>'<tr><td>'+escapeHtml(b.bank_id||b.id||'')+'</td><td>'+escapeHtml(b.description||'')+'</td></tr>').join(''):'<tr><td colspan=\"2\">Keine Speicherbanken verfügbar</td></tr>';if(select){select.innerHTML=(m.banks||[]).map(b=>'<option value="'+escapeHtml(b.bank_id||b.id||'')+'">'+escapeHtml(b.bank_id||b.id||'')+'</option>').join('')}}if(m.type==='mission'){const text=document.getElementById('mission-text');if(text){text.value=m.value||'';text.oninput()} }if(m.type==='notice'){const n=document.getElementById('notice');n.className='notice '+(m.level==='error'?'error':'');n.textContent=m.text;setTimeout(()=>n.textContent='',5000)}});
+navMarkup();navigate('Dashboard');
+vscode.postMessage({type:'getState'});
+</script></body></html>`;
+  }
+}

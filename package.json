@@ -1,0 +1,282 @@
+{
+  "name": "nexmemory",
+  "displayName": "NexMemory",
+  "description": "Projektbezogene KI-Erinnerungen mit einem zentralen Hindsight-Server",
+  "version": "0.2.0",
+  "publisher": "nexsuite",
+  "license": "MIT",
+  "extensionKind": ["workspace"],
+  "engines": {
+    "vscode": "^1.150.0"
+  },
+  "categories": [
+    "Other",
+    "AI"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "nexMemory.openSettings",
+        "title": "NexMemory: Einstellungen öffnen",
+        "category": "NexMemory"
+      },
+      {
+        "command": "nexMemory.openOverview",
+        "title": "NexMemory: Übersicht öffnen",
+        "category": "NexMemory"
+      },
+      {
+        "command": "nexMemory.configureConnection",
+        "title": "NexMemory: Verbindung einrichten",
+        "category": "NexMemory"
+      },
+      {
+        "command": "nexMemory.testConnection",
+        "title": "NexMemory: Verbindung testen",
+        "category": "NexMemory"
+      },
+      {
+        "command": "nexMemory.setApiKey",
+        "title": "NexMemory: API-Key hinterlegen",
+        "category": "NexMemory"
+      },
+      {
+        "command": "nexMemory.removeApiKey",
+        "title": "NexMemory: API-Key entfernen",
+        "category": "NexMemory"
+      },
+      {
+        "command": "nexMemory.initializeProject",
+        "title": "NexMemory: Projekt initialisieren",
+        "category": "NexMemory"
+      },
+      {
+        "command": "nexMemory.redetectProject",
+        "title": "NexMemory: Projekt neu erkennen",
+        "category": "NexMemory"
+      },
+      {
+        "command": "nexMemory.createBank",
+        "title": "NexMemory: Speicherbank erstellen",
+        "category": "NexMemory"
+      },
+      {
+        "command": "nexMemory.selectBank",
+        "title": "NexMemory: Speicherbank auswählen",
+        "category": "NexMemory"
+      },
+      {
+        "command": "nexMemory.manageBanks",
+        "title": "NexMemory: Speicherbanken verwalten",
+        "category": "NexMemory"
+      },
+      {
+        "command": "nexMemory.removeProjectMapping",
+        "title": "NexMemory: Projektzuordnung entfernen",
+        "category": "NexMemory"
+      },
+      {
+        "command": "nexMemory.retainMemory",
+        "title": "NexMemory: Erinnerung speichern",
+        "category": "NexMemory"
+      },
+      {
+        "command": "nexMemory.recallMemory",
+        "title": "NexMemory: Gedächtnis durchsuchen",
+        "category": "NexMemory"
+      },
+      {
+        "command": "nexMemory.reflect",
+        "title": "NexMemory: Reflect ausführen",
+        "category": "NexMemory"
+      },
+      {
+        "command": "nexMemory.refreshMcp",
+        "title": "NexMemory: MCP aktualisieren",
+        "category": "NexMemory"
+      },
+      {
+        "command": "nexMemory.runDiagnostics",
+        "title": "NexMemory: Diagnose ausführen",
+        "category": "NexMemory"
+      },
+      {
+        "command": "nexMemory.openLog",
+        "title": "NexMemory: Protokoll öffnen",
+        "category": "NexMemory"
+      },
+      {
+        "command": "nexMemory.resetSettings",
+        "title": "NexMemory: Einstellungen zurücksetzen",
+        "category": "NexMemory"
+      }
+    ],
+    "configuration": {
+      "title": "NexMemory",
+      "properties": {
+        "nexMemory.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Erweiterung aktivieren"
+        },
+        "nexMemory.activeProfile": {
+          "type": "string",
+          "default": "default",
+          "scope": "window",
+          "description": "Aktives Verbindungsprofil"
+        },
+        "nexMemory.autoInitialize": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Projekte beim Öffnen automatisch erkennen"
+        },
+        "nexMemory.autoCreateBank": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Fehlende Speicherbanken automatisch erstellen"
+        },
+        "nexMemory.autoRegisterMcp": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "MCP-Server automatisch registrieren"
+        },
+        "nexMemory.projectDetection": {
+          "type": "string",
+          "enum": [
+            "git",
+            "folder",
+            "manual"
+          ],
+          "default": "git",
+          "scope": "window",
+          "description": "Projekt-Erkennungsmethode"
+        },
+        "nexMemory.fallbackDetection": {
+          "type": "string",
+          "enum": [
+            "folder",
+            "none"
+          ],
+          "default": "folder",
+          "scope": "window",
+          "description": "Fallback bei fehlender Git-Erkennung"
+        },
+        "nexMemory.globalMemory.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Globales Gedächtnis aktivieren"
+        },
+        "nexMemory.globalMemory.bankId": {
+          "type": "string",
+          "default": "global",
+          "scope": "window",
+          "description": "ID der globalen Speicherbank"
+        },
+        "nexMemory.projectMemory.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Projektgedächtnis aktivieren"
+        },
+        "nexMemory.projectMemory.autoSeed": {
+          "type": "boolean",
+          "default": false,
+          "scope": "window",
+          "description": "Erkannte Projektinformationen automatisch speichern"
+        },
+        "nexMemory.memory.language": {
+          "type": "string",
+          "default": "de",
+          "scope": "window",
+          "description": "Standard-Sprache"
+        },
+        "nexMemory.connection.timeout": {
+          "type": "number",
+          "default": 15000,
+          "minimum": 1000,
+          "scope": "window",
+          "description": "Verbindungs-Timeout in Millisekunden"
+        },
+        "nexMemory.connection.maxRetries": {
+          "type": "number",
+          "default": 3,
+          "minimum": 0,
+          "scope": "window",
+          "description": "Maximale Wiederholungen"
+        },
+        "nexMemory.connection.autoReconnect": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Automatisch erneut verbinden"
+        },
+        "nexMemory.remote.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Remote-Umgebungen unterstützen"
+        },
+        "nexMemory.security.requireWorkspaceTrust": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Workspace Trust für automatische Aktionen erforderlich"
+        },
+        "nexMemory.security.secretProtection": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Schutz für Zugangsdaten aktivieren"
+        },
+        "nexMemory.statusBar.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Statusleistenanzeige aktivieren"
+        },
+        "nexMemory.notifications.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Benachrichtigungen anzeigen"
+        },
+        "nexMemory.logging.level": {
+          "type": "string",
+          "enum": [
+            "error",
+            "warning",
+            "info",
+            "debug",
+            "trace"
+          ],
+          "default": "info",
+          "scope": "window",
+          "description": "Protokollierungsstufe"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "node esbuild.js",
+    "watch": "node esbuild.js --watch",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test tests/*.test.js",
+    "package": "npm run compile && npx @vscode/vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/vscode": "^1.150.0",
+    "@vscode/vsce": "^3.7.0",
+    "esbuild": "^0.28.0",
+    "typescript": "^5.9.0"
+  }
+}
