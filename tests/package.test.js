@@ -5,7 +5,6 @@ const fs = require('node:fs');
 test('Erweiterungsmanifest enthält Extension-ID und Startversion', () => {
   const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
   assert.equal(pkg.publisher, 'nexsuite');
-  assert.equal(pkg.version, '0.2.0');
   assert.equal(pkg.main, './dist/extension.js');
   assert.deepEqual(pkg.extensionKind, ['workspace']);
 });

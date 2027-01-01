@@ -8,6 +8,13 @@ export interface RequestResult<T> {
   status?: number;
   data?: T;
   error?: string;
+  notFound?: boolean;
+  method?: string;
+  url?: string;
+  allow?: string;
+  responseBody?: string;
+  serverVersion?: string;
+  redirectedUrl?: string;
 }
 
 export class HindsightClient {
@@ -50,6 +57,24 @@ export class HindsightClient {
       return { ok: false, error: 'Keine gültige Server-Adresse konfiguriert' };
     }
     const url = this.basePath(path);
+    const method = (init.method ?? 'GET').toUpperCase();
+    this.logger.debug(`Hindsight-Anfrage vorab: ${method} ${url.replace(/\/\/[^/@]+@/g, '//[geschützt]@')}`);
+    let requestStructure = '';
+    if (init.body && typeof init.body === 'string') {
+      try {
+        const parsed = JSON.parse(init.body) as unknown;
+        if (parsed && typeof parsed === 'object') {
+          const keys = Object.keys(parsed);
+          requestStructure = `; Request-Typ: JSON; Top-Level-Schlüssel: ${keys.join(', ')}`;
+          if ('updates' in parsed && parsed.updates && typeof parsed.updates === 'object') {
+            requestStructure += `; update-Schlüssel: ${Object.keys(parsed.updates).join(', ')}`;
+          }
+        }
+      } catch {
+        requestStructure = '; Request-Typ: nicht-JSON';
+      }
+    }
+    this.logger.trace(`Hindsight-Request-Details: ${method} ${url}${requestStructure}`);
     let remaining = Math.max(0, this.profile.maxRetries);
     while (true) {
       const controller = new AbortController();
@@ -58,11 +83,29 @@ export class HindsightClient {
         const response = await fetch(url, { ...init, headers: await this.headers(), signal: controller.signal });
         clearTimeout(timer);
         const text = await response.text();
+        const allow = response.headers.get('allow') ?? undefined;
+        const serverVersion = response.headers.get('x-hindsight-version')
+          ?? response.headers.get('x-api-version')
+          ?? undefined;
+        const redirectedUrl = response.url && response.url !== url ? response.url : undefined;
+        if (!response.ok) {
+          this.logger.warn(`Hindsight-Antwort: ${method} ${url}; Status ${response.status}; Allow ${allow ?? '—'}; Weiterleitung ${redirectedUrl ?? '—'}; Server ${serverVersion ?? '—'}; Body ${text.slice(0, 500).replace(/\s+/g, ' ')}`);
+        }
         let data: T | undefined;
         if (text) {
           try { data = JSON.parse(text) as T; } catch { data = undefined; }
         }
-        if (response.ok) return { ok: true, status: response.status, data };
+        if (response.ok) return {
+          ok: true,
+          status: response.status,
+          data,
+          method,
+          url,
+          allow,
+          responseBody: text.slice(0, 500),
+          serverVersion,
+          redirectedUrl
+        };
         const error = this.httpError(response.status);
         this.logger.warn(`${error} bei ${new URL(url).pathname}`);
         if (response.status >= 500 && remaining > 0) {
@@ -70,7 +113,17 @@ export class HindsightClient {
           await new Promise((resolve) => setTimeout(resolve, Math.min(1000 * 2 ** (this.profile.maxRetries - remaining), 8000)));
           continue;
         }
-        return { ok: false, status: response.status, error };
+        return {
+          ok: false,
+          status: response.status,
+          error,
+          method,
+          url,
+          allow: response.headers.get('allow') ?? undefined,
+          responseBody: text.slice(0, 500),
+          serverVersion: response.headers.get('x-hindsight-version') ?? response.headers.get('x-api-version') ?? undefined,
+          redirectedUrl: response.url && response.url !== url ? response.url : undefined
+        };
       } catch (error) {
         clearTimeout(timer);
         if (error instanceof Error && error.name === 'AbortError') return { ok: false, error: 'Timeout' };
@@ -99,25 +152,61 @@ export class HindsightClient {
   }
 
   test(): Promise<RequestResult<unknown>> {
-    return this.request('/banks');
+    return this.listBanks();
+  }
+
+  getVersion(): Promise<RequestResult<unknown>> {
+    // The server reports version and feature flags on /v1/default/version.
+    return this.request<unknown>('/version');
   }
 
   async listBanks(): Promise<RequestResult<BankInfo[]>> {
-    const result = await this.request<unknown>('/banks');
-    if (!result.ok) return result as RequestResult<BankInfo[]>;
-    const data = result.data as { banks?: BankInfo[]; items?: BankInfo[] } | BankInfo[] | undefined;
-    const banks = Array.isArray(data) ? data : (data?.banks ?? data?.items ?? []);
-    return { ok: true, status: result.status, data: banks };
+    const banks: BankInfo[] = [];
+    const limit = 100;
+    for (let offset = 0; offset < 100000; offset += limit) {
+      const result = await this.request<unknown>(`/banks?limit=${limit}&offset=${offset}`);
+      if (!result.ok) return { ok: false, status: result.status, error: result.error };
+      const data = result.data;
+      const page = Array.isArray(data) ? data : (data && typeof data === 'object' && 'banks' in data ? data.banks : undefined);
+      if (!Array.isArray(page) || !page.every(item => item && typeof item.bank_id === 'string')) {
+        return { ok: false, error: 'Ungültige Speicherbankliste vom Server. Server-URL und Port prüfen (Hindsight-API standardmäßig 8888, nicht die Weboberfläche).' };
+      }
+      banks.push(...page);
+      const total = data && !Array.isArray(data) && typeof data === 'object' && 'total' in data ? data.total : undefined;
+      if (typeof total === 'number' ? banks.length >= total : page.length < limit) {
+        return { ok: true, status: result.status, data: banks };
+      }
+      if (page.length !== limit) return { ok: false, error: 'Unvollständige Speicherbankliste vom Server' };
+    }
+    return { ok: false, error: 'Speicherbankliste überschreitet das Seitenlimit' };
+  }
+
+  async findBank(bankId: string): Promise<RequestResult<BankInfo>> {
+    const result = await this.listBanks();
+    if (!result.ok) return { ok: false, status: result.status, error: result.error };
+    const bank = result.data?.find(item => item.bank_id === bankId);
+    return bank ? { ok: true, status: 200, data: bank } : { ok: false, status: 404, notFound: true, error: 'Speicherbank nicht gefunden' };
   }
 
   getBank(bankId: string): Promise<RequestResult<BankInfo>> {
     return this.request<BankInfo>(`/banks/${encodeURIComponent(bankId)}`);
   }
 
-  createBank(bankId: string, description?: string): Promise<RequestResult<BankInfo>> {
+  getBankConfig(bankId: string): Promise<RequestResult<{ config?: Record<string, unknown>; overrides?: Record<string, unknown> }>> {
+    return this.request<{ config?: Record<string, unknown>; overrides?: Record<string, unknown> }>(`/banks/${encodeURIComponent(bankId)}/config`);
+  }
+
+  updateBankConfig(bankId: string, updates: Record<string, unknown>): Promise<RequestResult<unknown>> {
+    return this.request<unknown>(`/banks/${encodeURIComponent(bankId)}/config`, {
+      method: 'PATCH',
+      body: JSON.stringify({ updates })
+    });
+  }
+
+  createBank(bankId: string): Promise<RequestResult<BankInfo>> {
     return this.request<BankInfo>(`/banks/${encodeURIComponent(bankId)}`, {
       method: 'PUT',
-      body: JSON.stringify({ bank_id: bankId, ...(description ? { description } : {}) })
+      body: JSON.stringify({})
     });
   }
 
@@ -131,7 +220,7 @@ export class HindsightClient {
   retain(bankId: string, text: string, tags?: string[]): Promise<RequestResult<unknown>> {
     return this.request<unknown>(`/banks/${encodeURIComponent(bankId)}/memories`, {
       method: 'POST',
-      body: JSON.stringify({ text, ...(tags ? { tags } : {}) })
+      body: JSON.stringify({ items: [{ content: text, ...(tags ? { tags } : {}) }] })
     });
   }
 

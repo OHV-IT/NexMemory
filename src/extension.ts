@@ -29,8 +29,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   register('nexMemory.runDiagnostics', () => controller?.diagnose());
   register('nexMemory.openLog', () => controller?.openLog());
   register('nexMemory.resetSettings', () => controller?.resetSettings());
+  register('nexMemory.openActivity', () => controller?.openSettings('Aktivitätsprotokoll'));
+  register('nexMemory.installHooks', () => controller?.installHooks());
+  register('nexMemory.removeHooks', () => controller?.removeHooks());
+  register('nexMemory.clearActivity', () => controller?.clearActivity());
 
-  context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(() => controller?.initialize()));
+  context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(() => {
+    controller?.watchGit();
+    void controller?.initialize();
+  }));
+  context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(() => { void controller?.initialize(); }));
   context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(() => controller?.initialize()));
   await controller.start();
 }

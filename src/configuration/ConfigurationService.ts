@@ -2,10 +2,8 @@ import * as vscode from 'vscode';
 import { ConnectionProfile } from '../types';
 
 export class ConfigurationService {
-  private readonly config = vscode.workspace.getConfiguration('nexMemory');
-
   get<T>(key: string, defaultValue: T): T {
-    return this.config.get<T>(key, defaultValue);
+    return vscode.workspace.getConfiguration('nexMemory').get<T>(key, defaultValue);
   }
 
   getActiveProfile(profiles: ConnectionProfile[]): ConnectionProfile | undefined {

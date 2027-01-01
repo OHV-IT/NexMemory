@@ -2,10 +2,12 @@
   "name": "nexmemory",
   "displayName": "NexMemory",
   "description": "Projektbezogene KI-Erinnerungen mit einem zentralen Hindsight-Server",
-  "version": "0.2.0",
+  "version": "0.3.2",
   "publisher": "nexsuite",
   "license": "MIT",
-  "extensionKind": ["workspace"],
+  "extensionKind": [
+    "workspace"
+  ],
   "engines": {
     "vscode": "^1.150.0"
   },
@@ -18,6 +20,12 @@
   ],
   "main": "./dist/extension.js",
   "contributes": {
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "nexMemory.mcp",
+        "label": "NexMemory"
+      }
+    ],
     "commands": [
       {
         "command": "nexMemory.openSettings",
@@ -112,6 +120,21 @@
       {
         "command": "nexMemory.resetSettings",
         "title": "NexMemory: Einstellungen zurücksetzen",
+        "category": "NexMemory"
+      },
+      {
+        "command": "nexMemory.openActivity",
+        "title": "NexMemory: Aktivitätsübersicht öffnen",
+        "category": "NexMemory"
+      },
+      {
+        "command": "nexMemory.installHooks",
+        "title": "NexMemory: Agent-Hooks installieren",
+        "category": "NexMemory"
+      },
+      {
+        "command": "nexMemory.removeHooks",
+        "title": "NexMemory: Agent-Hooks entfernen",
         "category": "NexMemory"
       }
     ],
@@ -261,6 +284,75 @@
           "default": "info",
           "scope": "window",
           "description": "Protokollierungsstufe"
+        },
+        "nexMemory.automation.hooks.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Unterstützte Agent-Hooks automatisch installieren"
+        },
+        "nexMemory.automation.sessionStart.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Beim Sitzungsstart globales und projektspezifisches Wissen abrufen"
+        },
+        "nexMemory.automation.promptRecall.enabled": {
+          "type": "boolean",
+          "default": false,
+          "scope": "window",
+          "description": "Aufgabenbezogenes Recall über den Hook vorbereiten"
+        },
+        "nexMemory.automation.preTool.enabled": {
+          "type": "boolean",
+          "default": false,
+          "scope": "window",
+          "description": "Vor unterstützten Werkzeugaufrufen relevantes Wissen abrufen"
+        },
+        "nexMemory.automation.postTool.enabled": {
+          "type": "boolean",
+          "default": false,
+          "scope": "window",
+          "description": "Erfolgreiche Werkzeugaktionen protokollieren"
+        },
+        "nexMemory.automation.preCompact.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Vor Kontextkomprimierung bestätigte Daten sichern"
+        },
+        "nexMemory.automation.stop.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Beim Agentenstopp relevante Daten sichern"
+        },
+        "nexMemory.automation.sessionEnd.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Sitzungsende protokollieren"
+        },
+        "nexMemory.automation.context.globalTokens": {
+          "type": "number",
+          "default": 1500,
+          "minimum": 0,
+          "scope": "window",
+          "description": "Kontextbudget für globales Gedächtnis"
+        },
+        "nexMemory.automation.context.projectTokens": {
+          "type": "number",
+          "default": 4000,
+          "minimum": 0,
+          "scope": "window",
+          "description": "Kontextbudget für projektspezifisches Gedächtnis"
+        },
+        "nexMemory.automation.context.cacheSeconds": {
+          "type": "number",
+          "default": 300,
+          "minimum": 0,
+          "scope": "window",
+          "description": "Cache-Dauer für automatische Recall-Abfragen"
         }
       }
     }

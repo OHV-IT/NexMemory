@@ -6,16 +6,22 @@ export class McpDefinitionProvider implements vscode.McpServerDefinitionProvider
   readonly onDidChangeMcpServerDefinitions = this.emitter.event;
   private profiles: ConnectionProfile[] = [];
   private projects: ProjectInfo[] = [];
+  private secretHeaders: Record<string, Record<string, string>> = {};
+  private activeId: string | undefined;
 
-  setState(profiles: ConnectionProfile[], projects: ProjectInfo[]): void {
+  setState(profiles: ConnectionProfile[], projects: ProjectInfo[], secretHeaders: Record<string, Record<string, string>> = {}, activeId?: string): void {
     this.profiles = profiles;
     this.projects = projects;
+    this.secretHeaders = secretHeaders;
+    this.activeId = activeId;
     this.emitter.fire();
   }
 
   provideMcpServerDefinitions(): vscode.ProviderResult<vscode.McpServerDefinition[]> {
     const definitions: vscode.McpServerDefinition[] = [];
-    const active = this.profiles.find((profile) => profile.enabled) ?? this.profiles[0];
+    const active = (this.activeId ? this.profiles.find((profile) => profile.id === this.activeId) : undefined)
+      ?? this.profiles.find((profile) => profile.enabled)
+      ?? this.profiles[0];
     if (!active) return definitions;
 
     for (const project of this.projects) {
@@ -24,7 +30,7 @@ export class McpDefinitionProvider implements vscode.McpServerDefinitionProvider
       definitions.push(new vscode.McpHttpServerDefinition(
         `NexMemory – ${project.name}`,
         vscode.Uri.parse(url),
-        undefined,
+        this.secretHeaders[active.id],
         '1.0.0'
       ));
     }
@@ -33,7 +39,7 @@ export class McpDefinitionProvider implements vscode.McpServerDefinitionProvider
       definitions.push(new vscode.McpHttpServerDefinition(
         'NexMemory – Global',
         vscode.Uri.parse(url),
-        undefined,
+        this.secretHeaders[active.id],
         '1.0.0'
       ));
     }

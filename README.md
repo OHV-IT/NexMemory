@@ -19,6 +19,10 @@ NexMemory ist eine eigenständige deutsche Visual-Studio-Code-Erweiterung für p
 - Einstellungs-Webview mit deutscher Oberfläche
 - Statusleiste, Befehle, Diagnose und Remote-Erkennung
 - Keine Projektdateiänderungen und keine Telemetrie
+- Benutzerweite Copilot-Agentenanweisungen und kontrollierte Hook-Installation
+- Automatische SessionStart-Kontextübergabe sowie konfigurierbares Recall/Retain
+- Aktivitätsprotokoll und Statusleiste mit Recall-/Retain-Zählern
+- Projektbank-Missionen werden getrennt von der globalen Bank verwaltet und nach dem Speichern per Konfigurationsabruf verifiziert
 
 ## Plattformstatus
 
@@ -28,13 +32,23 @@ NexMemory ist eine eigenständige deutsche Visual-Studio-Code-Erweiterung für p
 
 ## Standardkonfiguration
 
-Der Standard ist `http://127.0.0.1:8888` und der API-Basispfad `/v1/default`. Beide Werte können in der Erweiterung angepasst werden.
+Eine Serveradresse muss eingerichtet werden; der API-Basispfad ist standardmäßig `/v1/default`.
 
 API-Keys werden nicht in `settings.json` gespeichert.
 
 ## Befehle
 
 Alle Befehle beginnen mit `NexMemory:` und sind über die Befehlspalette verfügbar.
+
+## Projektbank
+
+Nach dem Öffnen eines vertrauten Projektordners verwendet NexMemory den
+Ordnernamen als Bank-ID, beispielsweise `nexmemory`. Bei einer vorhandenen
+gleichnamigen Bank wird die Zuordnung bestätigt; bestehende Zuordnungen werden
+nicht automatisch umbenannt. Serverprofile gelten pro Extension Host. Um ein
+Profil aus Version 0.2.0 zu übernehmen, öffnen Sie nach dem Update einmal den
+Workspace, in dem das Profil gespeichert wurde. Bei Fehlern zeigt die
+Statusleiste Details; weitere Hinweise stehen unter **NexMemory: Protokoll öffnen**.
 
 ## Entwicklung
 

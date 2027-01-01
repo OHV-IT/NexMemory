@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.3.2
+
+- Projektbank-Konfiguration wird nicht mehr durch Fallback auf die globale Speicherbank überschrieben.
+- Missionen und Direktiven werden nur für die ausdrücklich ausgewählte Bank über `/banks/{bank_id}/config` geändert.
+- Projektinitialisierung und Vorlagenbehandlung schützen bestehende Bankkonfigurationen.
+- OSS-1.4.1-Missionen werden per `PATCH` mit `updates` gespeichert und per `GET` verifiziert.
+- HTTP-405-Diagnose enthält Methode, bereinigte URL, Request-Schlüssel, Status, Allow, Weiterleitung und Serverinformationen.
+
+## 0.3.1
+
+- Missionen werden ausschließlich über OSS-API `GET/PATCH /banks/{bank_id}/config` verwaltet.
+- PATCH verwendet nur geänderte Felder in `{ "updates": {...} }`; danach erfolgt eine GET-Verifikation.
+- HTTP-Diagnose protokolliert Methode, bereinigte URL, Request-Schlüssel, Status, Allow-Header, Weiterleitung und Serverinformationen.
+
+## 0.3.0
+
+- Automatische NexMemory-Kontextabrufe über einen lokalen Hook-Bridge und offiziell unterstützte Copilot-Hooks.
+- Benutzerweite Agentenanweisung für Copilot, inklusive kontrollierter Hook-Installation und -Deinstallation.
+- Einstellungsbereich für Abruf-, Speicher-, Hook-, Kontextbudget- und Aktivitätsoptionen.
+- Aktivitätsprotokoll für Recall, Retain, Hook- und MCP-Aktionen.
+- Statusleiste zeigt globale/projektbezogene Reichweite sowie Recall-/Retain-Zähler.
+- Missions werden über den offiziellen `/banks/{id}/config`-Endpunkt geladen und gespeichert.
+- MCP-Registrierungen übertragen konfigurierte API-/Bearer-/benutzerdefinierte Header.
+
+Technische Grenze: Das VS-Code/Copilot-Hook-Schema liefert Modellkontext nur für unterstützte Ereignisse und Ausgaben. Command-Hooks können `UserPromptSubmit` nicht für Prompt-Ersetzung oder zusätzlichen Modellkontext verwenden. Die vollständige automatische Gedächtnisnutzung hängt daher vom gewählten Harness und dessen offiziell unterstützten Ausgaben ab.
+
+## 0.2.2
+
+- Automatisch aus der Git-Adresse gebildete Projektbank-Zuordnungen (bis 0.2.0) werden auf den Ordnernamen umgestellt; vorhandene Banken bleiben auf dem Server erhalten.
+- Der Verbindungstest prüft die Antwort als Speicherbankliste, sodass ein falscher Port nicht mehr als Erfolg gilt.
+- „Erinnerung speichern“ verwendet das Anfrageformat der Hindsight-API.
+
+## 0.2.1
+
+- Serverprofile stehen neuen Workspaces im selben Extension Host zur Verfügung.
+- Bestehende Profile werden beim Öffnen ihres bisherigen Workspaces übernommen.
+- Git-Initialisierung und Remote-Änderungen lösen eine erneute Projekterkennung aus.
+- Neue Projektbanken verwenden den Projektnamen als ID; gleichnamige vorhandene Banken erfordern eine Bestätigung.
+- Speicherbanken werden über die paginierte Hindsight-Liste geprüft; Verbindungsfehler verhindern eine Anlage.
+
 ## 0.2.0
 
 - Vollständig überarbeitetes, gruppiertes Einstellungs-Webview

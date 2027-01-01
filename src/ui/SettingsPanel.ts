@@ -12,6 +12,7 @@ interface SettingsCallbacks {
   loadMission(bankId: string, mission: 'retain_mission' | 'observations_mission' | 'reflect_mission'): Promise<string>;
   saveMission(bankId: string, mission: 'retain_mission' | 'observations_mission' | 'reflect_mission', value: string): Promise<void>;
   getProjects(): ProjectInfo[];
+  getActivity(): Array<{ timestamp: string; event: string; bankId: string; operation: string; found?: number; tokens?: number; responseMs?: number; success: boolean; error?: string; cacheHit?: boolean }>;
   refresh(): Promise<void>;
 }
 
@@ -118,12 +119,14 @@ export class SettingsPanel {
     const profiles = this.callbacks.getProfiles();
     const activeId = this.configuration.get<string>('activeProfile', 'default');
     const projects = this.callbacks.getProjects();
+    const activity = this.callbacks.getActivity();
     await this.panel?.webview.postMessage({
       type: 'state',
       state: {
         profiles,
         activeId,
         projects,
+        activity,
         environment: vscode.env.remoteName ? `Remote: ${vscode.env.remoteName}` : 'Lokal',
         remoteHost: vscode.env.remoteName ?? '—',
         workspaceTrust: vscode.workspace.isTrusted,
@@ -135,6 +138,18 @@ export class SettingsPanel {
         globalBankId: this.configuration.get<string>('globalMemory.bankId', 'global'),
         globalEnabled: this.configuration.get<boolean>('globalMemory.enabled', true),
         projectEnabled: this.configuration.get<boolean>('projectMemory.enabled', true)
+        ,
+        hooksEnabled: this.configuration.get<boolean>('automation.hooks.enabled', true),
+        sessionStartEnabled: this.configuration.get<boolean>('automation.sessionStart.enabled', true),
+        promptRecallEnabled: this.configuration.get<boolean>('automation.promptRecall.enabled', false),
+        preToolEnabled: this.configuration.get<boolean>('automation.preTool.enabled', false),
+        postToolEnabled: this.configuration.get<boolean>('automation.postTool.enabled', false),
+        preCompactEnabled: this.configuration.get<boolean>('automation.preCompact.enabled', true),
+        stopEnabled: this.configuration.get<boolean>('automation.stop.enabled', true),
+        sessionEndEnabled: this.configuration.get<boolean>('automation.sessionEnd.enabled', true),
+        globalTokens: this.configuration.get<number>('automation.context.globalTokens', 1500),
+        projectTokens: this.configuration.get<number>('automation.context.projectTokens', 4000),
+        cacheSeconds: this.configuration.get<number>('automation.context.cacheSeconds', 300)
       }
     });
   }
@@ -153,6 +168,7 @@ const groups=[
 ['VERBINDUNGEN',['Hindsight-Server','Verbindungsprofile','Remote-Entwicklung']],
 ['GEDÄCHTNIS',['Globales Gedächtnis','Projektgedächtnis','Speicherbanken','Missionen und Direktiven','Vorlagen']],
 ['INTEGRATION',['MCP-Server','Agentenanweisungen','Automatisierung']],
+['GEDÄCHTNISAUTOMATISIERUNG',['Automatisierung Allgemein','Automatisches Abrufen','Automatisches Speichern','Agent Hooks','Gedächtnisanweisungen','Kontextbudget','Aktivitätsprotokoll']],
 ['SYSTEM',['Allgemein','Sicherheit','Diagnose','Erweitert','Über NexMemory']]
 ];
 function escapeHtml(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -180,17 +196,25 @@ else if(page==='Vorlagen')h='<h2>Vorlagen</h2><div class="card"><h3>Standardvorl
 else if(page==='MCP-Server')h='<h2>MCP-Server</h2><div class="actions"><button class="btn" data-command="nexMemory.refreshMcp">MCP aktualisieren</button></div><p class="hint">Registrierung erfolgt über die VS-Code-MCP-Provider-API; eine aktive Sitzung wird nicht vorgetäuscht.</p>';
 else if(page==='Agentenanweisungen')h='<h2>Agentenanweisungen</h2><div class="card"><h3>Dauerhafte Arbeitsweise</h3><p>Vor komplexen Aufgaben relevante Erinnerungen abrufen. Globale und projektspezifische Regeln berücksichtigen. Nach abgeschlossenen Änderungen neue dauerhafte Erkenntnisse speichern.</p></div>';
 else if(page==='Automatisierung')h='<h2>Automatisierung</h2>'+boolRow('Projekte automatisch erkennen','nexMemory.autoInitialize',state?.autoInitialize??true)+boolRow('Speicherbanken automatisch erstellen','nexMemory.autoCreateBank',state?.autoCreateBank??true)+boolRow('MCP automatisch registrieren','nexMemory.autoRegisterMcp',state?.autoRegisterMcp??true);
+else if(page==='Automatisierung Allgemein')h='<h2>Gedächtnisautomatisierung</h2>'+boolRow('Automatisierung aktivieren','nexMemory.automation.hooks.enabled',state?.hooksEnabled??true)+'<p class="hint">User-weite Copilot-Hooks werden nur für unterstützte Ereignisse installiert. Keine Zugangsdaten werden in Hook-Dateien gespeichert.</p>';
+else if(page==='Automatisches Abrufen')h='<h2>Automatisches Abrufen</h2>'+boolRow('Beim Sitzungsstart abrufen','nexMemory.automation.sessionStart.enabled',state?.sessionStartEnabled??true)+boolRow('Aufgabenprompt vorbereitend abrufen','nexMemory.automation.promptRecall.enabled',state?.promptRecallEnabled??false)+boolRow('Vor unterstützten Werkzeugaufrufen abrufen','nexMemory.automation.preTool.enabled',state?.preToolEnabled??false);
+else if(page==='Automatisches Speichern')h='<h2>Automatisches Speichern</h2>'+boolRow('Nach Werkzeugaktionen protokollieren','nexMemory.automation.postTool.enabled',state?.postToolEnabled??false)+boolRow('Vor Kontextkomprimierung sichern','nexMemory.automation.preCompact.enabled',state?.preCompactEnabled??true)+boolRow('Beim Agentenstopp sichern','nexMemory.automation.stop.enabled',state?.stopEnabled??true)+boolRow('Sitzungsende protokollieren','nexMemory.automation.sessionEnd.enabled',state?.sessionEndEnabled??true);
+else if(page==='Agent Hooks')h='<h2>Agent Hooks</h2><div class="actions"><button class="btn" data-command="nexMemory.installHooks">Hooks installieren</button><button class="btn secondary" data-command="nexMemory.removeHooks">Hooks entfernen</button></div><p class="hint">Offiziell unterstützt: SessionStart mit zusätzlichem Kontext; Pre/Post-Tool, PreCompact und Stop/Sitzungsende je nach ausgewähltem Harness. UserPromptSubmit darf in Copilot-Command-Hooks das Prompt nicht verändern oder Zusatzkontext zurückgeben. Die Hook-Konfiguration liegt benutzerweit und nicht im Projekt.</p>';
+else if(page==='Gedächtnisanweisungen')h='<h2>Agentenanweisungen</h2><div class="card"><h3>Zentrale Copilot-Anweisung</h3><p>Beim Aktivieren werden die offiziellen benutzerweiten Instruktionsorte verwendet: <code>~/.copilot/copilot-instructions.md</code> beziehungsweise <code>~/.copilot/instructions/nexmemory.instructions.md</code>. Bei Remote-Umgebungen wird der Benutzerordner des Remote-Extension-Hosts verwendet.</p></div>';
+else if(page==='Kontextbudget')h='<h2>Kontextbudget</h2><div class="form-grid">'+field('Globales Gedächtnis (Tokens)','nexMemory.automation.context.globalTokens',state?.globalTokens||1500,{type:'number',hint:'Standard: 1500'})+field('Projektgedächtnis (Tokens)','nexMemory.automation.context.projectTokens',state?.projectTokens||4000,{type:'number',hint:'Standard: 4000'})+field('Cache-Dauer (Sekunden)','nexMemory.automation.context.cacheSeconds',state?.cacheSeconds||300,{type:'number',hint:'Standard: 300'})+'</div>';
+else if(page==='Aktivitätsprotokoll')h='<h2>Aktivitätsprotokoll</h2><table><thead><tr><th>Zeit</th><th>Ereignis</th><th>Bank</th><th>Operation</th><th>Status</th><th>Antwortzeit</th></tr></thead><tbody id="activity-rows"></tbody></table><div class="actions" style="margin-top:12px"><button class="btn secondary" id="clear-activity">Protokoll leeren</button></div>';
 else if(page==='Allgemein')h='<h2>Allgemein</h2>'+boolRow('Erweiterung aktiviert','nexMemory.enabled',state?.enabled??true)+'<div class="form-grid">'+field('Ausgabesprache','nexMemory.memory.language','de',{hint:'Standard: Deutsch'})+'<div></div></div>';
 else if(page==='Sicherheit')h='<h2>Sicherheit</h2>'+boolRow('Workspace Trust erforderlich','nexMemory.security.requireWorkspaceTrust',state?.requireTrust??true)+boolRow('Geheimnisschutz','nexMemory.security.secretProtection',true)+'<p class="hint">API-Keys werden ausschließlich in SecretStorage gespeichert.</p>';
 else if(page==='Diagnose')h='<h2>Diagnose</h2><div class="actions"><button class="btn" data-command="nexMemory.runDiagnostics">Diagnose ausführen</button><button class="btn secondary" data-command="nexMemory.openLog">Protokoll öffnen</button></div>';
 else if(page==='Erweitert')h='<h2>Erweitert</h2>'+boolRow('Benachrichtigungen','nexMemory.notifications.enabled',true)+'<div class="form-grid">'+field('Verbindungs-Timeout','nexMemory.connection.timeout','15000',{type:'number'})+field('Wiederholungsversuche','nexMemory.connection.maxRetries','3',{type:'number'})+'</div>';
-else h='<h2>Über NexMemory</h2><div class="card"><h3>Version 0.2.0</h3><p>Unabhängige VS-Code-Erweiterung für projektbezogene Hindsight-Speicherbanken.</p></div>';
+else h='<h2>Über NexMemory</h2><div class="card"><h3>Version 0.3.2</h3><p>Unabhängige VS-Code-Erweiterung für projektbezogene Hindsight-Speicherbanken.</p></div>';
 document.getElementById('main').innerHTML='<section class="page active">'+h+'</section>';
 bindPage();
 if(page==='Dashboard'&&state)fillDashboard();
 if(page==='Remote-Entwicklung'&&state)fillRemote();
 if(page==='Speicherbanken')loadBanks();
 if(page==='Missionen und Direktiven')loadMission();
+if(page==='Aktivitätsprotokoll')fillActivity();
 }
 function connectionPage(){const p=profiles[0]||{id:'default',name:'Standard',serverUrl:'',apiBasePath:'/v1/default',mcpBasePath:'/mcp',authMethod:'none',timeout:15000,maxRetries:3,enabled:true};return '<h2>Hindsight-Server</h2><div class="form-grid">'+field('Profilname','profile-name',p.name)+'<div></div>'+field('Server-URL','profile-url',p.serverUrl,{hint:'Zum Beispiel http://hindsight:8888'})+field('API-Basispfad','profile-api',p.apiBasePath,{hint:'/v1/default'})+field('MCP-Basispfad','profile-mcp',p.mcpBasePath,{hint:'/mcp'})+field('Timeout (ms)','profile-timeout',p.timeout,{type:'number'})+field('Wiederholungsversuche','profile-retries',p.maxRetries,{type:'number'})+'<div class="field"><label for="profile-auth">Authentifizierung</label><select id="profile-auth"><option value="none" '+(p.authMethod==='none'?'selected':'')+'>Keine Authentifizierung</option><option value="bearer" '+(p.authMethod==='bearer'?'selected':'')+'>Bearer Token</option><option value="api-key" '+(p.authMethod==='api-key'?'selected':'')+'>API-Key Header</option><option value="custom" '+(p.authMethod==='custom'?'selected':'')+'>Benutzerdefinierter Header</option></select></div>'+field('Name des benutzerdefinierten Headers','profile-header',p.customHeaderName||'','')+'</div><div class="actions" style="margin-top:14px"><button class="btn" id="set-key">API-Key hinterlegen</button><button class="btn secondary" id="remove-key">API-Key entfernen</button><button class="btn" id="test-profile">Verbindung testen</button><button class="btn" id="save-profile">Als Profil speichern</button></div><div id="connection-result" class="hint"></div>'}
 function globalPage(){return '<h2>Globales Gedächtnis</h2>'+boolRow('Globales Gedächtnis aktivieren','nexMemory.globalMemory.enabled',state?.globalEnabled??true)+field('Speicherbank-ID','nexMemory.globalMemory.bankId',state?.globalBankId||'global',{hint:'Standard: global'})+'<div class="actions" style="margin-top:14px"><button class="btn" id="load-banks">Speicherbanken laden</button><select id="global-bank"></select></div>'}
@@ -210,6 +234,7 @@ function loadGlobalBanks(){vscode.postMessage({type:'listBanks'})}
 function loadBanks(){vscode.postMessage({type:'listBanks'})}
 function loadMission(){document.getElementById('mission-editor').innerHTML=missionEditor('retain_mission');bindMission('retain_mission')}
 function bindMission(mission){if(mission==='directives')return;const text=document.getElementById('mission-text');if(text)text.oninput=()=>{dirty=true;updateDirty();document.getElementById('mission-count').textContent=text.value.length+' Zeichen'};const load=document.getElementById('load-mission');if(load)load.onclick=()=>{const bank=state?.globalBankId||'global';vscode.postMessage({type:'loadMission',bankId:bank,mission});};const save=document.getElementById('save-mission');if(save)save.onclick=()=>vscode.postMessage({type:'saveMission',bankId:state?.globalBankId||'global',mission,value:text.value});const def=document.getElementById('default-mission');if(def)def.onclick=()=>{const templates={retain_mission:'Extrahiere langfristig relevantes Wissen über den Benutzer, seine Arbeitsweisen, technischen Präferenzen, Infrastruktur, Entwicklungsrichtlinien, Sicherheitsanforderungen, Architekturentscheidungen und wiederverwendbare Problemlösungen. Unterscheide bestätigte Fakten, verbindliche Anweisungen und Annahmen. Ignoriere temporäre Aufgaben, irrelevante Inhalte und sensible Zugangsdaten.',observations_mission:'Analysiere gespeicherte Fakten, erkenne langfristige Muster und konsolidierte Zusammenhänge. Erkenne widersprüchliche und veraltete Erkenntnisse. Leite keine allgemeinen Regeln aus einzelnen Ereignissen ab. Formuliere Beobachtungen auf Deutsch.',reflect_mission:'Nutze vorhandenes Wissen für präzise, praxisorientierte und aktuelle Antworten. Berücksichtige Benutzerpräferenzen, Infrastruktur, Sicherheitsrichtlinien und Architekturentscheidungen. Erkenne Widersprüche und erfinde keine fehlenden Informationen.'};text.value=templates[mission];text.oninput();}}
+function fillActivity(){const rows=document.getElementById('activity-rows');if(rows)rows.innerHTML=(state?.activity||[]).map(a=>'<tr><td>'+escapeHtml(a.timestamp)+'</td><td>'+escapeHtml(a.event)+'</td><td>'+escapeHtml(a.bankId||'—')+'</td><td>'+escapeHtml(a.operation)+'</td><td>'+escapeHtml(a.success?'Erfolg':'Fehler')+(a.cacheHit?' · Cache':'')+'</td><td>'+escapeHtml(a.responseMs!=null?a.responseMs+' ms':'—')+'</td></tr>').join('')||'<tr><td colspan="6">Keine Aktivität vorhanden</td></tr>';const clear=document.getElementById('clear-activity');if(clear)clear.onclick=()=>vscode.postMessage({type:'command',command:'nexMemory.clearActivity'})}
 function fillDashboard(){const d=document.getElementById('dashboard');d.innerHTML=card('Ausführungsumgebung',state.environment)+card('Remote-Hostname',state.remoteHost)+card('Workspace Trust',state.workspaceTrust?'Vertraut':'Nicht vertraut')+card('Globale Bank',state.globalBankId)+card('Aktives Projekt',state.projects?.[0]?.name||'Kein Workspace')+card('Projektbank',state.projects?.[0]?.bankId||'Nicht zugeordnet')}
 function fillRemote(){const d=document.getElementById('remoteCards');d.innerHTML=card('Ausführung',state.environment)+card('Remote-Hostname',state.remoteHost)+card('Aktives Profil',state.activeId)+card('Globale Bank',state.globalBankId)+card('Projektbank',state.projects?.[0]?.bankId||'Nicht zugeordnet')}
 function updateDirty(){document.getElementById('save').disabled=!dirty;document.getElementById('discard').disabled=!dirty}

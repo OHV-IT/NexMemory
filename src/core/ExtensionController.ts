@@ -8,10 +8,14 @@ import { ConnectionProfile, ProjectInfo } from '../types';
 import { Logger } from '../diagnostics/Logger';
 import { SettingsPanel } from '../ui/SettingsPanel';
 import { StatusBarManager } from '../ui/StatusBarManager';
+import { ActivityLog, ActivityEntry } from '../diagnostics/ActivityLog';
+import { HookBridge } from '../hooks/HookBridge';
+import { HookInstaller } from '../hooks/HookInstaller';
 
 export class ExtensionController {
   private readonly projectKey = 'nexMemory.projectMappings';
   private readonly profileKey = 'nexMemory.connectionProfiles';
+  private readonly activeProfileKey = 'nexMemory.activeProfile';
   private readonly logger: Logger;
   private readonly secrets: SecretManager;
   private readonly configuration: ConfigurationService;
@@ -22,8 +26,17 @@ export class ExtensionController {
   private projects: ProjectInfo[] = [];
   private profiles: ConnectionProfile[] = [];
   private initializing = false;
+  private initializeAgain = false;
+  private gitWatchers: vscode.Disposable[] = [];
+  private gitTimer: ReturnType<typeof setTimeout> | undefined;
   private disposables: vscode.Disposable[] = [];
   private mcpRegistration: vscode.Disposable | undefined;
+  private readonly activity: ActivityLog;
+  private readonly hookInstaller = new HookInstaller();
+  private readonly hookBridge: HookBridge;
+  private readonly recallCache = new Map<string, { expires: number; text: string }>();
+  private recallCount = 0;
+  private retainCount = 0;
 
   constructor(
     private readonly context: vscode.ExtensionContext
@@ -33,6 +46,16 @@ export class ExtensionController {
     this.configuration = new ConfigurationService();
     this.detector = new ProjectDetector(this.logger);
     this.mcpProvider = new McpDefinitionProvider();
+    this.activity = new ActivityLog(context);
+    this.hookBridge = new HookBridge({
+      sessionStart: () => this.prepareSessionContext(),
+      userPromptSubmitted: (prompt) => this.preparePromptRecall(prompt),
+      preToolUse: (toolName, toolInput) => this.prepareToolContext(toolName, toolInput),
+      postToolUse: (toolName, toolInput, toolResponse) => this.preparePostToolContext(toolName, toolInput, toolResponse),
+      preCompact: (payload) => this.saveCompactContext(payload),
+      stop: (payload) => this.saveStopContext(payload),
+      sessionEnd: (payload) => this.saveSessionEndContext(payload)
+    });
     this.statusBar = new StatusBarManager();
     this.settings = new SettingsPanel(context.extensionUri, this.configuration, {
       getProfiles: () => this.profiles,
@@ -44,15 +67,24 @@ export class ExtensionController {
       loadMission: (bankId, mission) => this.loadMission(bankId, mission),
       saveMission: (bankId, mission, value) => this.saveMission(bankId, mission, value),
       getProjects: () => this.projects,
+      getActivity: () => this.activity.getAll(),
       refresh: () => this.initialize()
     });
   }
 
   async start(): Promise<void> {
-    this.profiles = this.context.workspaceState.get<ConnectionProfile[]>(this.profileKey) ?? [this.defaultProfile()];
+    const shared = this.context.globalState.get<ConnectionProfile[]>(this.profileKey);
+    const legacy = this.context.workspaceState.get<ConnectionProfile[]>(this.profileKey);
+    this.profiles = shared ?? legacy ?? [this.defaultProfile()];
+    if (!shared && legacy) {
+      await this.context.globalState.update(this.profileKey, legacy);
+      await this.context.globalState.update(this.activeProfileKey, this.configuration.get<string>('activeProfile', 'default'));
+    }
     this.projects = this.context.workspaceState.get<ProjectInfo[]>(this.projectKey) ?? [];
+    this.watchGit();
     this.statusBar.setState(this.configuration.get<boolean>('enabled', true) ? 'Verbinde' : 'Deaktiviert', this.configuration.get<boolean>('enabled', true) ? 'sync~spin' : 'circle-slash');
     await this.registerMcp();
+    await this.startHookAutomation();
     await this.initialize();
   }
 
@@ -62,9 +94,14 @@ export class ExtensionController {
 
   async saveProfiles(profiles: ConnectionProfile[], activeId: string): Promise<void> {
     this.profiles = profiles;
-    await this.context.workspaceState.update(this.profileKey, profiles);
-    await vscode.workspace.getConfiguration('nexMemory').update('activeProfile', activeId, vscode.ConfigurationTarget.Workspace);
+    await this.context.globalState.update(this.profileKey, profiles);
+    await this.context.globalState.update(this.activeProfileKey, activeId);
     await this.initialize();
+  }
+
+  private activeProfile(): ConnectionProfile | undefined {
+    const id = this.context.globalState.get<string>(this.activeProfileKey) ?? 'default';
+    return this.profiles.find(profile => profile.id === id) ?? this.profiles[0];
   }
 
   async testProfile(profile: ConnectionProfile, apiKey?: string): Promise<{ ok: boolean; status?: number; error?: string }> {
@@ -87,31 +124,48 @@ export class ExtensionController {
   }
 
   async listBanks(profileId?: string): Promise<unknown[]> {
-    let profile = profileId ? this.profiles.find((item) => item.id === profileId) : this.configuration.getActiveProfile(this.profiles);
+    const profile = profileId ? this.profiles.find((item) => item.id === profileId) : this.activeProfile();
     if (!profile) return [];
     const result = await new HindsightClient(profile, this.secrets, this.logger).listBanks();
     return result.ok ? result.data ?? [] : [];
   }
 
   async loadMission(bankId: string, mission: 'retain_mission' | 'observations_mission' | 'reflect_mission'): Promise<string> {
-    const profile = this.configuration.getActiveProfile(this.profiles);
+    const profile = this.activeProfile();
     if (!profile) return '';
-    const result = await new HindsightClient(profile, this.secrets, this.logger).getBank(bankId);
+    const result = await new HindsightClient(profile, this.secrets, this.logger).getBankConfig(bankId);
     if (!result.ok || !result.data) return '';
-    const value = result.data[mission];
+    const value = result.data.config?.[mission] ?? result.data.overrides?.[mission];
     return typeof value === 'string' ? value : '';
   }
 
   async saveMission(bankId: string, mission: 'retain_mission' | 'observations_mission' | 'reflect_mission', value: string): Promise<void> {
-    const profile = this.configuration.getActiveProfile(this.profiles);
+    const profile = this.activeProfile();
     if (!profile) throw new Error('Kein aktives Verbindungsprofil');
     const client = new HindsightClient(profile, this.secrets, this.logger);
-    const current = await client.getBank(bankId);
-    if (!current.ok || !current.data) throw new Error(current.error ?? 'Speicherbank konnte nicht geladen werden');
-    const { bank_id: _bankId, created_at: _createdAt, updated_at: _updatedAt, ...config } =
-      { ...current.data, [mission]: value };
-    const result = await client.updateBank(bankId, config);
-    if (!result.ok) throw new Error(result.error ?? 'Mission konnte nicht gespeichert werden');
+    const before = await client.getBankConfig(bankId);
+    if (!before.ok || !before.data) {
+      throw new Error(`Konfiguration konnte nicht geladen werden: ${before.error ?? 'Unbekannter Fehler'}`);
+    }
+    const current = before.data.config?.[mission];
+    if (typeof current === 'string' && current === value) {
+      return;
+    }
+    const result = await client.updateBankConfig(bankId, { [mission]: value });
+    if (!result.ok) {
+      const details = [
+        result.status ? `HTTP ${result.status}` : '',
+        result.allow ? `Allow: ${result.allow}` : '',
+        result.redirectedUrl ? `Weiterleitung: ${result.redirectedUrl}` : '',
+        result.serverVersion ? `Server: ${result.serverVersion}` : '',
+        result.responseBody ? `Antwort: ${result.responseBody.slice(0, 300)}` : ''
+      ].filter(Boolean).join('; ');
+      throw new Error(`${result.error ?? 'Mission konnte nicht gespeichert werden'}${details ? ` (${details})` : ''}`);
+    }
+    const after = await client.getBankConfig(bankId);
+    if (!after.ok || after.data?.config?.[mission] !== value) {
+      throw new Error('PATCH war erfolgreich, aber die Mission konnte danach nicht mit dem gespeicherten Wert verifiziert werden.');
+    }
   }
 
   private defaultProfile(): ConnectionProfile {
@@ -129,22 +183,44 @@ export class ExtensionController {
   }
 
   private client(): HindsightClient | undefined {
-    const profile = this.configuration.getActiveProfile(this.profiles);
+    const profile = this.activeProfile();
     return profile ? new HindsightClient(profile, this.secrets, this.logger) : undefined;
   }
 
   async registerMcp(): Promise<void> {
     if (!this.configuration.get<boolean>('autoRegisterMcp', true)) return;
-    this.mcpProvider.setState(this.profiles, this.projects);
+    const secretHeaders: Record<string, Record<string, string>> = {};
+    for (const profile of this.profiles) {
+      const secret = await this.secrets.get(profile.id);
+      if (!secret) continue;
+      if (profile.authMethod === 'bearer') secretHeaders[profile.id] = { Authorization: `Bearer ${secret}` };
+      else if (profile.authMethod === 'api-key') secretHeaders[profile.id] = { 'X-API-Key': secret };
+      else if (profile.customHeaderName?.trim()) secretHeaders[profile.id] = { [profile.customHeaderName.trim()]: secret };
+    }
+    this.mcpProvider.setState(this.profiles, this.projects, secretHeaders, this.activeProfile()?.id);
     this.mcpRegistration?.dispose();
     this.mcpRegistration = vscode.lm.registerMcpServerDefinitionProvider('nexMemory.mcp', this.mcpProvider);
     this.disposables.push(this.mcpRegistration);
   }
 
   async initialize(): Promise<void> {
-    if (!this.configuration.get<boolean>('enabled', true) || this.initializing) return;
+    if (!this.configuration.get<boolean>('enabled', true)) return;
+    if (this.initializing) {
+      this.initializeAgain = true;
+      return;
+    }
     this.initializing = true;
     try {
+      do {
+        this.initializeAgain = false;
+        await this.initializeOnce();
+      } while (this.initializeAgain);
+    } finally {
+      this.initializing = false;
+    }
+  }
+
+  private async initializeOnce(): Promise<void> {
       if (this.configuration.get<boolean>('security.requireWorkspaceTrust', true) && !vscode.workspace.isTrusted) {
         this.statusBar.setState('Workspace nicht vertraut', 'warning');
         this.logger.warn('Automatische Initialisierung wegen Workspace Trust gesperrt');
@@ -158,52 +234,78 @@ export class ExtensionController {
       const detected = await this.detector.detect();
       const existing = this.context.workspaceState.get<ProjectInfo[]>(this.projectKey) ?? [];
       this.projects = detected.map((project) => {
-        const match = existing.find((item) => item.projectId === project.projectId);
+        const match = existing.find((item) => item.projectId === project.projectId)
+          ?? existing.find((item) => item.folderUri === project.folderUri && item.projectId.startsWith('folder:'));
         return match ? { ...project, bankId: match.bankId, status: match.status } : project;
       });
+      await this.migrateLegacyBankNames();
       await this.context.workspaceState.update(this.projectKey, this.projects);
-      await this.ensureProjectBanks();
+      const error = await this.ensureProjectBanks();
       await this.registerGlobalMemory();
       this.mcpProvider.setState(this.profiles, this.projects);
-      this.statusBar.setState(this.projects[0]?.name ?? 'Bereit', 'database', `NexMemory – ${this.projects.length} Projekt(e)`);
-    } finally {
-      this.initializing = false;
-    }
+      if (error) {
+        this.statusBar.setState('Fehler', 'warning', error);
+        this.logger.warn(error);
+      } else {
+        this.statusBar.setState(this.projects[0]?.bankId ? this.projects[0].name : 'Nicht zugeordnet', 'database');
+      }
   }
 
-  private async ensureProjectBanks(): Promise<void> {
+  // Bis 0.2.0 wurde die Bank-ID aus der Git-Adresse gebildet. Nur solche automatisch
+  // erzeugten Zuordnungen werden einmalig gelöst und danach nach Ordnername neu angelegt.
+  private async migrateLegacyBankNames(): Promise<void> {
+    const migratedKey = 'nexMemory.bankNamesMigrated';
+    if (this.context.workspaceState.get<boolean>(migratedKey)) return;
+    if (!['autoInitialize', 'autoCreateBank', 'projectMemory.enabled'].every(key => this.configuration.get<boolean>(key, true))) return;
+    for (const project of this.projects) {
+      const legacy = this.safeBankId(project.projectId.replace(/^git:/, ''));
+      if (project.bankId?.toLowerCase() === legacy && legacy !== this.safeBankId(project.name)) {
+        this.logger.info(`Alte Zuordnung "${project.bankId}" wird durch "${this.safeBankId(project.name)}" ersetzt`);
+        project.bankId = undefined;
+        project.status = 'detected';
+      }
+    }
+    await this.context.workspaceState.update(migratedKey, true);
+  }
+
+  private async ensureProjectBanks(): Promise<string | undefined> {
     if (!this.configuration.get<boolean>('autoInitialize', true)) return;
     const client = this.client();
     if (!client) return;
     for (const project of this.projects) {
       if (!this.configuration.get<boolean>('projectMemory.enabled', true)) break;
       if (project.bankId) {
-        const existing = await client.getBank(project.bankId);
+        const existing = await client.findBank(project.bankId);
         if (existing.ok) continue;
-        if (existing.status === 401 || existing.status === 403) {
-          this.statusBar.setState('Authentifizierung', 'error');
-          return;
-        }
-        project.bankId = undefined;
+        if (!existing.notFound) return `Speicherbankprüfung fehlgeschlagen: ${existing.error ?? 'Unbekannter Fehler'}`;
+        if (!this.configuration.get<boolean>('autoCreateBank', true)) continue;
       }
       if (!this.configuration.get<boolean>('autoCreateBank', true)) continue;
-      const bankId = this.safeBankId(project.projectId);
-      const preview = await client.getBank(bankId);
+      const bankId = project.bankId ?? this.safeBankId(project.name);
+      if (bankId === this.configuration.get<string>('globalMemory.bankId', 'global')) {
+        return `Projektbank "${bankId}" entspricht der globalen Bank und wird nicht automatisch zugeordnet.`;
+      }
+      const preview = await client.findBank(bankId);
       if (preview.ok) {
+        if (!project.bankId) {
+          const choice = await vscode.window.showWarningMessage(
+            `Die Speicherbank "${bankId}" existiert bereits. Soll sie dem Projekt "${project.name}" zugeordnet werden?`,
+            { modal: true }, 'Zuordnen'
+          );
+          if (choice !== 'Zuordnen') continue;
+        }
         project.bankId = bankId;
         project.status = 'active';
         continue;
       }
-      if (preview.status === 401 || preview.status === 403) return;
-      if (preview.status !== 404) continue;
-      const created = await client.createBank(bankId, `Projektgedächtnis für ${project.name}`);
+      if (!preview.notFound) return `Speicherbankprüfung fehlgeschlagen: ${preview.error ?? 'Unbekannter Fehler'}`;
+      const created = await client.createBank(bankId);
       if (created.ok) {
         project.bankId = bankId;
         project.status = 'active';
         this.logger.info(`Projekt-Speicherbank erstellt: ${bankId}`);
-      } else if (created.status !== 401 && created.status !== 403) {
-        this.logger.warn(`Speicherbank konnte nicht erstellt werden: ${created.error ?? 'Unbekannter Fehler'}`);
-      }
+      } else return `Speicherbank "${bankId}" konnte nicht erstellt werden: ${created.error ?? 'Unbekannter Fehler'}`;
+      await this.context.workspaceState.update(this.projectKey, this.projects);
     }
     await this.context.workspaceState.update(this.projectKey, this.projects);
   }
@@ -213,25 +315,40 @@ export class ExtensionController {
     const client = this.client();
     if (!client) return;
     const bankId = this.configuration.get<string>('globalMemory.bankId', 'global');
-    const result = await client.getBank(bankId);
-    if (result.status === 404) {
-      await client.createBank(bankId, 'Globales projektübergreifendes Gedächtnis');
+    const result = await client.findBank(bankId);
+    if (result.notFound && this.configuration.get<boolean>('autoCreateBank', true)) {
+      await client.createBank(bankId);
     }
   }
 
   private safeBankId(projectId: string): string {
-    return projectId.replace(/^git:/, '').replace(/[^a-zA-Z0-9_.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 120) || 'projekt';
+    return projectId.toLowerCase().replace(/[^a-z0-9_.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 120) || 'projekt';
+  }
+
+  watchGit(): void {
+    for (const watcher of this.gitWatchers) watcher.dispose();
+    this.gitWatchers = [];
+    for (const folder of vscode.workspace.workspaceFolders ?? []) {
+      for (const pattern of ['.git', '.git/HEAD', '.git/config']) {
+        const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, pattern));
+        const changed = () => {
+          if (this.gitTimer) clearTimeout(this.gitTimer);
+          this.gitTimer = setTimeout(() => { void this.initialize(); }, 500);
+        };
+        this.gitWatchers.push(watcher, watcher.onDidCreate(changed), watcher.onDidChange(changed), watcher.onDidDelete(changed));
+      }
+    }
   }
 
   async setApiKey(): Promise<void> {
-    const profile = this.configuration.getActiveProfile(this.profiles);
+    const profile = this.activeProfile();
     if (!profile) return;
     const value = await vscode.window.showInputBox({ title: 'NexMemory API-Key', prompt: `API-Key für ${profile.name}`, password: true, ignoreFocusOut: true });
     if (value) await this.secrets.set(profile.id, value);
   }
 
   async removeApiKey(): Promise<void> {
-    const profile = this.configuration.getActiveProfile(this.profiles);
+    const profile = this.activeProfile();
     if (profile) await this.secrets.delete(profile.id);
   }
 
@@ -336,7 +453,7 @@ export class ExtensionController {
   }
 
   openLog(): void { this.logger.channel.show(); }
-  openSettings(): void { this.settings.open(); }
+  openSettings(section = 'Übersicht'): void { this.settings.open(section); }
 
   async showStatusMenu(): Promise<void> {
     const choice = await vscode.window.showQuickPick([
@@ -346,6 +463,8 @@ export class ExtensionController {
       'Erinnerung speichern',
       'Gedächtnis durchsuchen',
       'MCP aktualisieren',
+      'Aktivitätsübersicht öffnen',
+      'Agent-Hooks installieren',
       'Diagnose öffnen'
     ], { placeHolder: 'NexMemory-Aktion auswählen' });
     const commands: Record<string, string> = {
@@ -355,6 +474,8 @@ export class ExtensionController {
       'Erinnerung speichern': 'nexMemory.retainMemory',
       'Gedächtnis durchsuchen': 'nexMemory.recallMemory',
       'MCP aktualisieren': 'nexMemory.refreshMcp',
+      'Aktivitätsübersicht öffnen': 'nexMemory.openActivity',
+      'Agent-Hooks installieren': 'nexMemory.installHooks',
       'Diagnose öffnen': 'nexMemory.runDiagnostics'
     };
     if (choice) await vscode.commands.executeCommand(commands[choice]!);
@@ -364,15 +485,179 @@ export class ExtensionController {
     this.logger.channel.show();
     const client = this.client();
     this.logger.info(`Umgebung: ${vscode.env.remoteName ?? 'Lokal'}; Workspace Trust: ${vscode.workspace.isTrusted}`);
+    this.logger.info(`Agent-Hooks: ${this.hookInstaller.status().installed ? 'installiert' : 'nicht installiert'}; ${this.hookInstaller.status().configPath}`);
+    this.logger.info('Unterstützte Hook-Kontextübergabe: sessionStart und Pre/Post-Tool (je nach gewähltem Harness). UserPromptSubmit hat in Copilot-Command-Hooks keine Kontextausgabe.');
+    this.logger.info(`Aktivitätsdaten: ${this.activity.getAll().length} Einträge`);
     if (!client) {
       this.logger.error('Kein aktives Verbindungsprofil');
       return;
     }
     const result = await client.test();
     this.logger.info(result.ok ? 'Hindsight-Verbindung erreichbar' : `Hindsight-Prüfung fehlgeschlagen: ${result.error ?? 'Unbekannt'}`);
+    const version = await client.getVersion();
+    if (version.ok) this.logger.info(`Hindsight-Version/Feature-Flags: ${JSON.stringify(version.data).slice(0, 500)}`);
+  }
+
+  private async startHookAutomation(): Promise<void> {
+    if (!this.configuration.get<boolean>('automation.hooks.enabled', true)) return;
+    const bridgeUrl = await this.hookBridge.start();
+    if (!bridgeUrl) return;
+    const installed = this.hookInstaller.install(bridgeUrl);
+    this.logger.info(`NexMemory Agent-Hooks installiert: ${installed.configPath}`);
+  }
+
+  async installHooks(): Promise<void> {
+    const bridgeUrl = this.hookBridge.getUrl() ?? await this.hookBridge.start();
+    if (!bridgeUrl) throw new Error('Hook-Brücke konnte nicht gestartet werden');
+    const result = this.hookInstaller.install(bridgeUrl);
+    this.activity.add({ timestamp: new Date().toISOString(), event: 'hook-install', bankId: '', operation: 'tool', success: true });
+    vscode.window.showInformationMessage(`NexMemory Agent-Hooks installiert: ${result.configPath}`);
+  }
+
+  async removeHooks(): Promise<void> {
+    this.hookInstaller.remove();
+    this.activity.add({ timestamp: new Date().toISOString(), event: 'hook-remove', bankId: '', operation: 'tool', success: true });
+    vscode.window.showInformationMessage('NexMemory Agent-Hooks entfernt.');
+  }
+
+  getActivity(): ActivityEntry[] {
+    return this.activity.getAll();
+  }
+
+  clearActivity(): void {
+    this.activity.clear();
+  }
+
+  private truncateForTokens(text: string, tokens: number): string {
+    return text.slice(0, Math.max(0, tokens * 4));
+  }
+
+  private async cachedRecall(bankId: string, query: string, budget: number, cacheKey: string): Promise<{ text: string; found: number; cacheHit: boolean; success: boolean }> {
+    const cacheSeconds = this.configuration.get<number>('automation.context.cacheSeconds', 300);
+    const now = Date.now();
+    const cached = this.recallCache.get(cacheKey);
+    if (cached && cached.expires > now) return { text: cached.text, found: 0, cacheHit: true, success: true };
+    const client = this.client();
+    if (!client) return { text: '', found: 0, cacheHit: false, success: false };
+    const started = Date.now();
+    const result = await client.recall(bankId, query, budget);
+    const elapsed = Date.now() - started;
+    let text = '';
+    if (result.ok && result.data) text = JSON.stringify(result.data);
+    const found = result.ok && result.data && typeof result.data === 'object'
+      ? Array.isArray((result.data as { results?: unknown[] }).results) ? (result.data as { results: unknown[] }).results.length : 0
+      : 0;
+    this.recallCount++;
+    this.activity.add({
+      timestamp: new Date().toISOString(), event: 'recall', bankId, operation: 'recall',
+      found, responseMs: elapsed, success: result.ok, error: result.ok ? undefined : result.error,
+      cacheHit: false
+    });
+    if (result.ok) this.recallCache.set(cacheKey, { expires: now + cacheSeconds * 1000, text });
+    this.updateStatus();
+    return { text, found, cacheHit: false, success: result.ok };
+  }
+
+  private async prepareSessionContext(): Promise<string> {
+    if (!this.configuration.get<boolean>('automation.sessionStart.enabled', true)) return '';
+    const parts: string[] = [];
+    const globalId = this.configuration.get<string>('globalMemory.bankId', 'global');
+    const globalEnabled = this.configuration.get<boolean>('globalMemory.enabled', true);
+    const projectId = this.projects[0]?.bankId;
+    if (globalEnabled) {
+      const global = await this.cachedRecall(globalId, 'global rules preferences cross-project conventions', this.configuration.get<number>('automation.context.globalTokens', 1500), `global:${globalId}:session`);
+      if (global.success && global.text) parts.push(`Globales NexMemory-Wissen:\n${this.truncateForTokens(global.text, this.configuration.get<number>('automation.context.globalTokens', 1500))}`);
+    }
+    if (projectId && this.configuration.get<boolean>('projectMemory.enabled', true)) {
+      const project = await this.cachedRecall(projectId, 'current project status architecture decisions open tasks known issues solutions', this.configuration.get<number>('automation.context.projectTokens', 4000), `project:${projectId}:session`);
+      if (project.success && project.text) parts.push(`Projektwissen ${projectId}:\n${this.truncateForTokens(project.text, this.configuration.get<number>('automation.context.projectTokens', 4000))}`);
+    }
+    return parts.join('\n\n');
+  }
+
+  private async preparePromptRecall(prompt: string): Promise<void> {
+    if (!this.configuration.get<boolean>('automation.promptRecall.enabled', false) || !prompt.trim()) return;
+    const query = prompt.trim().slice(0, 500);
+    const projectId = this.projects[0]?.bankId;
+    if (projectId) await this.cachedRecall(projectId, query, 20, `prompt:${projectId}:${query}`);
+  }
+
+  private async prepareToolContext(toolName: string, toolInput: unknown): Promise<string> {
+    if (!this.configuration.get<boolean>('automation.preTool.enabled', false)) return '';
+    const text = typeof toolInput === 'object' && toolInput ? JSON.stringify(toolInput).slice(0, 300) : '';
+    const query = `${toolName} ${text}`.trim();
+    if (!query) return '';
+    const projectId = this.projects[0]?.bankId;
+    if (!projectId) return '';
+    const result = await this.cachedRecall(projectId, query, 12, `tool:${projectId}:${toolName}`);
+    return result.success && result.text ? this.truncateForTokens(result.text, 500) : '';
+  }
+
+  private async preparePostToolContext(toolName: string, _toolInput: unknown, toolResponse: unknown): Promise<string> {
+    if (!this.configuration.get<boolean>('automation.postTool.enabled', false)) return '';
+    if (!toolName || typeof toolResponse === 'undefined') return '';
+    this.activity.add({ timestamp: new Date().toISOString(), event: 'postToolUse', bankId: this.projects[0]?.bankId ?? '', operation: 'tool', success: true });
+    return '';
+  }
+
+  private compactPayload(payload: unknown): string {
+    if (!payload || typeof payload !== 'object') return '';
+    const source = payload as Record<string, unknown>;
+    const candidateKeys = ['current_task', 'currentTask', 'summary', 'decisions', 'open_tasks', 'openTasks', 'known_issues', 'knownIssues', 'results'];
+    const compact: Record<string, unknown> = {};
+    for (const key of candidateKeys) {
+      const value = source[key];
+      if (typeof value === 'string' || Array.isArray(value) || (value && typeof value === 'object')) compact[key] = value;
+    }
+    return JSON.stringify(compact).slice(0, 3000);
+  }
+
+  private async saveCompactContext(payload: unknown): Promise<void> {
+    if (!this.configuration.get<boolean>('automation.preCompact.enabled', false)) return;
+    const text = this.compactPayload(payload);
+    if (text) await this.retainProject(text, 'preCompact');
+  }
+
+  private async saveStopContext(payload: unknown): Promise<void> {
+    if (!this.configuration.get<boolean>('automation.stop.enabled', false)) return;
+    const text = this.compactPayload(payload);
+    if (text) await this.retainProject(text, 'agentStop');
+  }
+
+  private async saveSessionEndContext(payload: unknown): Promise<void> {
+    if (!this.configuration.get<boolean>('automation.sessionEnd.enabled', false)) return;
+    const reason = typeof payload === 'object' && payload && 'reason' in payload
+      ? String((payload as { reason?: unknown }).reason ?? '')
+      : '';
+    if (reason) await this.retainProject(`Session beendet: ${reason}`, 'sessionEnd');
+  }
+
+  private async retainProject(text: string, event: string): Promise<void> {
+    const bankId = this.projects[0]?.bankId;
+    const client = this.client();
+    if (!bankId || !client) return;
+    this.recallCache.clear();
+    const started = Date.now();
+    const result = await client.retain(bankId, text, ['nexmemory', 'automation', event]);
+    this.retainCount++;
+    this.activity.add({
+      timestamp: new Date().toISOString(), event, bankId, operation: 'retain',
+      responseMs: Date.now() - started, success: result.ok, error: result.ok ? undefined : result.error
+    });
+    this.updateStatus();
+  }
+
+  private updateStatus(): void {
+    if (!this.configuration.get<boolean>('statusBar.enabled', true)) return;
+    const globalEnabled = this.configuration.get<boolean>('globalMemory.enabled', true);
+    const projectEnabled = this.configuration.get<boolean>('projectMemory.enabled', true);
+    const scope = globalEnabled && projectEnabled ? 'Global + Projekt' : globalEnabled ? 'Global' : projectEnabled ? 'Projekt' : 'Deaktiviert';
+    this.statusBar.setState(`${scope} | ${this.recallCount} Recall | ${this.retainCount} Retain`, 'database', 'NexMemory-Aktivitätsstatus');
   }
 
   dispose(): void {
+    if (this.gitTimer) clearTimeout(this.gitTimer);
+    for (const watcher of this.gitWatchers) watcher.dispose();
     for (const disposable of this.disposables) disposable.dispose();
     this.statusBar.dispose();
     this.mcpProvider.dispose();
