@@ -185,7 +185,7 @@ export class HindsightClient {
     return this.requestRoot('/openapi.json');
   }
 
-  getOperationStatus(bankId: string, operationId: string): Promise<RequestResult<unknown>> {
+  getOperationStatus(bankId: string, operationId: string, timeoutMs = 15000): Promise<RequestResult<unknown>> {
     if (!bankId?.trim() || !operationId?.trim()) {
       return Promise.resolve({ ok: false, error: 'Bank oder Operation-ID fehlt' });
     }
@@ -193,7 +193,7 @@ export class HindsightClient {
       `/banks/${encodeURIComponent(bankId)}/operations/${encodeURIComponent(operationId)}`
       ,
       {},
-      15000
+      timeoutMs
     );
   }
 

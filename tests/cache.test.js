@@ -41,6 +41,22 @@ test('Cache isoliert Profil, Server und Speicherbank', async () => {
   await cache.setDraft('home', 'http://homelab:8888', 'nexmemory', 'retain_mission', 'local draft');
   await cache.clearAll();
   assert.equal((await cache.getDraft('home', 'http://homelab:8888', 'nexmemory', 'retain_mission')).value, 'local draft');
+  const concurrent = new loaded.exports.CacheService(context);
+  const timestamp = new Date().toISOString();
+  await Promise.all(Array.from({ length: 10 }, (_, i) => concurrent.setPendingRetain({
+    operationId: `op-${i}`, profileId: 'home', server: 'http://homelab:8888',
+    tenant: 'default', bankId: 'nexmemory', contentHash: `hash-${i}`,
+    status: 'pending', createdAt: timestamp, updatedAt: timestamp
+  })));
+  const reloaded = new loaded.exports.CacheService(context);
+  assert.equal((await reloaded.getPendingRetains('home', 'http://homelab:8888')).length, 10);
+  await reloaded.updatePendingRetain('op-0', { status: 'completed' });
+  assert.equal((await reloaded.stats()).pendingRetainCount, 9);
+  const cacheFile = path.join(root, 'nexmemory-cache', 'cache-v1.json');
+  fs.writeFileSync(cacheFile, '{broken');
+  const corrupt = new loaded.exports.CacheService(context);
+  await assert.rejects(corrupt.load(), /Cache konnte nicht geladen werden/);
+  assert.equal(fs.readFileSync(cacheFile, 'utf8'), '{broken');
   fs.rmSync(root, { recursive: true, force: true });
 });
 

@@ -116,6 +116,19 @@ test('Asynchrone Retain-Operation kann über Operationsstatus geprüft werden', 
   }
 });
 
+test('Statusabfrage verwendet den konfigurierten Timeout', async () => {
+  const HindsightClient = loadClient();
+  const client = new HindsightClient(
+    { id: 'test', name: 'Test', serverUrl: 'http://localhost:8888', apiBasePath: '/v1/default', mcpBasePath: '/mcp', authMethod: 'none', timeout: 1000, maxRetries: 0, enabled: true },
+    { get: async () => undefined },
+    { warn() {}, error() {}, debug() {}, trace() {} }
+  );
+  let observed;
+  client.request = async (_path, _init, timeout) => { observed = timeout; return { ok: true }; };
+  await client.getOperationStatus('project', 'op-1', 12345);
+  assert.equal(observed, 12345);
+});
+
 test('Retain wiederholt bei Server- und Netzwerkfehlern keine möglicherweise erfolgte Speicherung', async () => {
   const HindsightClient = loadClient();
   const originalFetch = global.fetch;

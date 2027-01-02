@@ -1,8 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.3.14
 
-- Retain-Anfragen werden nach Server- oder Netzwerkfehlern nicht automatisch wiederholt, um doppelte Speicherungen bei unbekanntem Status zu vermeiden.
+- Projektinitialisierung mit sicherer Zielbankprüfung, Projekt-/Globaltrennung und Duplikatschutz ergänzt.
+- Laufende Speicheroperationen werden mit Operations-ID überwacht und nach Profil- oder Bankwechsel nicht wiederholt.
+- Retain-Anfragen werden nach Server- oder Netzwerkfehlern nicht automatisch wiederholt.
+- Einstellungsoberfläche und Dashboard zeigen Projektinitialisierung, Fortschritt und Hintergrundstatus.
 
 ## 0.3.13
 

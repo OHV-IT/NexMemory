@@ -3296,8 +3296,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path4) {
-      let input2 = path4;
+    function removeDotSegments(path5) {
+      let input2 = path5;
       const output2 = [];
       let nextSlash = -1;
       let len = 0;
@@ -3371,11 +3371,11 @@ var require_utils = __commonJS({
       }
       return output2.join("");
     }
-    function removeDotSegmentsRelative(path4) {
-      if (path4 === "" || path4[0] === "/") {
-        return removeDotSegments(path4);
+    function removeDotSegmentsRelative(path5) {
+      if (path5 === "" || path5[0] === "/") {
+        return removeDotSegments(path5);
       }
-      const segments = path4.split("/");
+      const segments = path5.split("/");
       const last = segments.length - 1;
       const output2 = [];
       let trailingDirectory = false;
@@ -3738,8 +3738,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path4 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path4 && path4 !== "/" ? path4 : void 0;
+        const path5 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path5 && path5 !== "/" ? path5 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -3945,50 +3945,50 @@ var require_fast_uri = __commonJS({
       schemelessOptions.skipEscape = true;
       return serialize(resolved, schemelessOptions);
     }
-    function resolveComponent(base, relative, options, skipNormalization) {
+    function resolveComponent(base, relative2, options, skipNormalization) {
       const target = {};
       if (!skipNormalization) {
         base = parse3(serialize(base, options), options);
-        relative = parse3(serialize(relative, options), options);
+        relative2 = parse3(serialize(relative2, options), options);
       }
       options = options || {};
-      if (!options.tolerant && relative.scheme) {
-        target.scheme = relative.scheme;
-        target.userinfo = relative.userinfo;
-        target.host = relative.host;
-        target.port = relative.port;
-        target.path = removeDotSegments(relative.path || "");
-        target.query = relative.query;
+      if (!options.tolerant && relative2.scheme) {
+        target.scheme = relative2.scheme;
+        target.userinfo = relative2.userinfo;
+        target.host = relative2.host;
+        target.port = relative2.port;
+        target.path = removeDotSegments(relative2.path || "");
+        target.query = relative2.query;
       } else {
-        if (relative.userinfo !== void 0 || relative.host !== void 0 || relative.port !== void 0) {
-          target.userinfo = relative.userinfo;
-          target.host = relative.host;
-          target.port = relative.port;
-          target.path = removeDotSegments(relative.path || "");
-          target.query = relative.query;
+        if (relative2.userinfo !== void 0 || relative2.host !== void 0 || relative2.port !== void 0) {
+          target.userinfo = relative2.userinfo;
+          target.host = relative2.host;
+          target.port = relative2.port;
+          target.path = removeDotSegments(relative2.path || "");
+          target.query = relative2.query;
         } else {
-          if (!relative.path) {
+          if (!relative2.path) {
             target.path = base.path;
-            if (relative.query !== void 0) {
-              target.query = relative.query;
+            if (relative2.query !== void 0) {
+              target.query = relative2.query;
             } else {
               target.query = base.query;
             }
           } else {
-            if (relative.path[0] === "/") {
-              target.path = removeDotSegments(relative.path);
+            if (relative2.path[0] === "/") {
+              target.path = removeDotSegments(relative2.path);
             } else {
               const baseHasAuthority = base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0;
               if (baseHasAuthority && !base.path) {
-                target.path = "/" + relative.path;
+                target.path = "/" + relative2.path;
               } else if (!base.path) {
-                target.path = relative.path;
+                target.path = relative2.path;
               } else {
-                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative.path;
+                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative2.path;
               }
               target.path = base.scheme === void 0 && !baseHasAuthority && target.path[0] !== "/" ? removeDotSegmentsRelative(target.path) : removeDotSegments(target.path);
             }
-            target.query = relative.query;
+            target.query = relative2.query;
           }
           target.userinfo = base.userinfo;
           target.host = base.host;
@@ -3996,7 +3996,7 @@ var require_fast_uri = __commonJS({
         }
         target.scheme = base.scheme;
       }
-      target.fragment = relative.fragment;
+      target.fragment = relative2.fragment;
       return target;
     }
     function equal(uriA, uriB, options) {
@@ -7303,12 +7303,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs3, exportName) {
+    function addFormats(ajv, list, fs4, exportName) {
       var _a3;
       var _b;
       (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 ? _a3 : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv.addFormat(f, fs3[f]);
+        ajv.addFormat(f, fs4[f]);
     }
     module2.exports = exports2 = formatsPlugin;
     Object.defineProperty(exports2, "__esModule", { value: true });
@@ -7427,10 +7427,10 @@ __export(extension_exports, {
   deactivate: () => deactivate
 });
 module.exports = __toCommonJS(extension_exports);
-var vscode8 = __toESM(require("vscode"));
+var vscode9 = __toESM(require("vscode"));
 
 // src/core/ExtensionController.ts
-var vscode7 = __toESM(require("vscode"));
+var vscode8 = __toESM(require("vscode"));
 
 // src/configuration/ConfigurationService.ts
 var vscode = __toESM(require("vscode"));
@@ -7571,27 +7571,27 @@ var HindsightClient = class _HindsightClient {
     }
     return headers;
   }
-  basePath(path4) {
+  basePath(path5) {
     if (!/^https?:\/\//i.test(this.profile.serverUrl)) {
       return "";
     }
     const base = this.profile.apiBasePath.replace(/\/+$/, "") || "/v1/default";
-    return `${this.profile.serverUrl.replace(/\/+$/, "")}${base}${path4.startsWith("/") ? path4 : `/${path4}`}`;
+    return `${this.profile.serverUrl.replace(/\/+$/, "")}${base}${path5.startsWith("/") ? path5 : `/${path5}`}`;
   }
-  rootUrl(path4) {
+  rootUrl(path5) {
     if (!/^https?:\/\//i.test(this.profile.serverUrl)) return "";
-    return `${this.profile.serverUrl.replace(/\/+$/, "")}${path4.startsWith("/") ? path4 : `/${path4}`}`;
+    return `${this.profile.serverUrl.replace(/\/+$/, "")}${path5.startsWith("/") ? path5 : `/${path5}`}`;
   }
-  async requestRoot(path4, init = {}, timeoutMs) {
+  async requestRoot(path5, init = {}, timeoutMs) {
     const profile = { ...this.profile, apiBasePath: "" };
     const temporary = new _HindsightClient(profile, this.secrets, this.logger, this.apiKeyOverride);
-    return temporary.request(path4, init, timeoutMs);
+    return temporary.request(path5, init, timeoutMs);
   }
-  async request(path4, init = {}, timeoutMs, allowRetry = true) {
+  async request(path5, init = {}, timeoutMs, allowRetry = true) {
     if (!/^https?:\/\//i.test(this.profile.serverUrl)) {
       return { ok: false, error: "Keine g\xFCltige Server-Adresse konfiguriert" };
     }
-    const url2 = this.basePath(path4);
+    const url2 = this.basePath(path5);
     const method = (init.method ?? "GET").toUpperCase();
     this.logger.debug(`Hindsight-Anfrage vorab: ${method} ${url2.replace(/\/\/[^/@]+@/g, "//[gesch\xFCtzt]@")}`);
     let requestStructure = "";
@@ -7703,14 +7703,14 @@ var HindsightClient = class _HindsightClient {
   getOpenApi() {
     return this.requestRoot("/openapi.json");
   }
-  getOperationStatus(bankId, operationId) {
+  getOperationStatus(bankId, operationId, timeoutMs = 15e3) {
     if (!bankId?.trim() || !operationId?.trim()) {
       return Promise.resolve({ ok: false, error: "Bank oder Operation-ID fehlt" });
     }
     return this.request(
       `/banks/${encodeURIComponent(bankId)}/operations/${encodeURIComponent(operationId)}`,
       {},
-      15e3
+      timeoutMs
     );
   }
   async listBanks() {
@@ -8004,6 +8004,12 @@ var SettingsPanel = class {
   configuration;
   callbacks;
   panel;
+  updateInitializationState(state) {
+    void this.panel?.webview.postMessage({ type: "initializationState", state });
+  }
+  updateGlobalInitializationState(state) {
+    void this.panel?.webview.postMessage({ type: "globalInitializationState", state });
+  }
   open(section = "\xDCbersicht") {
     if (this.panel) {
       this.panel.reveal();
@@ -8027,6 +8033,63 @@ var SettingsPanel = class {
     const request = message;
     if (request.type === "getState") {
       await this.sendState();
+      return;
+    }
+    if (request.type === "initializationModels") {
+      try {
+        await this.panel?.webview.postMessage({ type: "initializationModels", models: await this.callbacks.getInitializationModels() });
+      } catch (error62) {
+        await this.panel?.webview.postMessage({ type: "initializationModels", models: [] });
+        await this.panel?.webview.postMessage({ type: "notice", level: "error", text: error62 instanceof Error ? error62.message : "Modelle nicht verf\xFCgbar." });
+      }
+      return;
+    }
+    if (request.type === "previewInitialization") {
+      const { options, previewId } = message;
+      try {
+        const preview = await this.callbacks.previewInitialization(options ?? {});
+        await this.panel?.webview.postMessage({ type: "initializationPreview", previewId, preview });
+      } catch (error62) {
+        await this.panel?.webview.postMessage({ type: "initializationPreview", previewId, error: error62 instanceof Error ? error62.message : "Vorschau nicht verf\xFCgbar." });
+      }
+      return;
+    }
+    if (request.type === "checkInitializationGaps") {
+      try {
+        await this.panel?.webview.postMessage({ type: "notice", level: "success", text: await this.callbacks.checkInitializationGaps() });
+      } catch (error62) {
+        await this.panel?.webview.postMessage({ type: "notice", level: "error", text: error62 instanceof Error ? error62.message : "Wissenspr\xFCfung fehlgeschlagen." });
+      }
+      return;
+    }
+    if (request.type === "startGlobalInitialization" && typeof request.value === "string") {
+      try {
+        await this.callbacks.startGlobalInitialization(request.value);
+        this.updateGlobalInitializationState(this.callbacks.getGlobalInitializationState());
+      } catch (error62) {
+        await this.panel?.webview.postMessage({ type: "notice", level: "error", text: error62 instanceof Error ? error62.message : "Globale Initialisierung fehlgeschlagen." });
+      }
+      return;
+    }
+    if (request.type === "startInitialization" || request.type === "resumeInitialization") {
+      try {
+        if (request.type === "startInitialization") {
+          const options = message.options ?? {};
+          await this.callbacks.startInitialization(options);
+        } else {
+          await this.callbacks.resumeInitialization();
+        }
+        this.updateInitializationState(this.callbacks.getInitializationState());
+        await this.panel?.webview.postMessage({ type: "initializationDefaults", defaults: this.callbacks.getInitializationDefaults() });
+      } catch (error62) {
+        await this.panel?.webview.postMessage({ type: "notice", level: "error", text: error62 instanceof Error ? error62.message : "Initialisierung konnte nicht gestartet werden." });
+      }
+      return;
+    }
+    if (request.type === "pauseInitialization" || request.type === "cancelInitialization") {
+      if (request.type === "pauseInitialization") this.callbacks.pauseInitialization();
+      else this.callbacks.cancelInitialization();
+      this.updateInitializationState(this.callbacks.getInitializationState());
       return;
     }
     if (request.type === "syncCache") {
@@ -8126,6 +8189,10 @@ var SettingsPanel = class {
         profiles,
         activeId,
         projects,
+        version: this.callbacks.getVersion(),
+        projectInitialization: this.callbacks.getInitializationState(),
+        globalInitialization: this.callbacks.getGlobalInitializationState(),
+        initializationDefaults: this.callbacks.getInitializationDefaults(),
         activity,
         cache: cacheState,
         agentInstruction,
@@ -8193,7 +8260,7 @@ var SettingsPanel = class {
 :root{color-scheme:light dark}*{box-sizing:border-box}body{margin:0;font-family:var(--vscode-font-family);font-size:var(--vscode-font-size);color:var(--vscode-foreground);background:var(--vscode-editor-background)}
 .shell{display:grid;grid-template-columns:232px minmax(0,1fr);height:100vh}.nav{border-right:1px solid var(--vscode-widget-border);padding:10px;overflow:auto}.nav h1{font-size:16px;margin:8px}.search{width:100%;margin:4px 0 10px;padding:7px;border:1px solid var(--vscode-input-border);background:var(--vscode-input-background);color:var(--vscode-input-foreground)}.group>button{width:100%;border:0;background:transparent;color:var(--vscode-foreground);text-align:left;padding:8px;font-weight:600}.group-items{padding-left:8px}.nav-item{display:block;width:100%;border:0;background:transparent;color:var(--vscode-foreground);text-align:left;padding:7px 9px;border-radius:4px}.nav-item.active{background:var(--vscode-list-activeSelectionBackground);color:var(--vscode-list-activeSelectionForeground)}main{min-width:0;overflow:auto;padding:22px 28px 88px}.page{display:none}.page.active{display:block}.page h2{font-size:20px;margin:0 0 16px}.page h3{font-size:14px;margin:0 0 10px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.card{border:1px solid var(--vscode-widget-border);border-radius:6px;padding:14px;background:var(--vscode-editorWidget-background)}.card h3{color:var(--vscode-descriptionForeground)}.form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}.field label{display:block;margin-bottom:5px;font-weight:600}.field input,.field select,.field textarea{width:100%;border:1px solid var(--vscode-input-border);background:var(--vscode-input-background);color:var(--vscode-input-foreground);padding:8px;border-radius:3px}.field textarea{min-height:220px;resize:vertical}.hint{display:block;margin-top:5px;color:var(--vscode-descriptionForeground);font-size:12px}.row{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--vscode-widget-border);padding:10px 0}.actions{display:flex;gap:8px;flex-wrap:wrap}.actionbar{position:fixed;left:232px;right:0;bottom:0;border-top:1px solid var(--vscode-widget-border);background:var(--vscode-editor-background);padding:10px 28px}.actionbar button,.btn{border:1px solid var(--vscode-button-border,transparent);background:var(--vscode-button-background);color:var(--vscode-button-foreground);padding:7px 11px;border-radius:3px}.btn.secondary{background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground)}button:disabled{opacity:.45}.tabs{display:flex;gap:4px;border-bottom:1px solid var(--vscode-widget-border);margin-bottom:14px}.tab{border:0;background:transparent;color:var(--vscode-foreground);padding:8px 10px}.tab.active{border-bottom:2px solid var(--vscode-focusBorder)}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--vscode-widget-border)}.notice{position:fixed;right:18px;bottom:58px;max-width:420px;border:1px solid var(--vscode-widget-border);background:var(--vscode-editorWidget-background);padding:10px;border-radius:4px}.notice.error{border-color:var(--vscode-errorForeground)}@media(max-width:720px){.shell{grid-template-columns:52px minmax(0,1fr)}.nav h1,.search,.group>button,.nav-item span{display:none}.group-items{padding:0}.nav-item{font-size:18px;text-align:center}.actionbar{left:52px;padding:10px 12px}main{padding:16px 12px 88px}}
 </style></head><body><div class="shell"><aside class="nav"><h1>NexMemory</h1><input id="search" class="search" placeholder="Einstellungen durchsuchen"><div id="nav"></div></aside><main id="main"></main></div><div class="actionbar"><div class="actions"><button id="save" class="btn" disabled>Speichern</button><button id="discard" class="btn secondary" disabled>\xC4nderungen verwerfen</button><button id="reset" class="btn secondary">Standardwerte wiederherstellen</button></div></div><div id="notice"></div><script>
-const vscode=acquireVsCodeApi();let state=null,profiles=[],dirty=false,active='\xDCbersicht';
+const vscode=acquireVsCodeApi();let state=null,profiles=[],dirty=false,active='\xDCbersicht',initializationModels=[],initializationPreviewId=0;
 const groups=[
 ['\xDCBERSICHT',['Dashboard']],
 ['VERBINDUNGEN',['Hindsight-Server','Verbindungsprofile','Remote-Entwicklung']],
@@ -8203,6 +8270,7 @@ const groups=[
 ['SYSTEM',['Allgemein','Cache und Synchronisierung','Sicherheit','Diagnose','Erweitert','\xDCber NexMemory']]
 ];
 function escapeHtml(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function tr(de,en){return state?.memoryLanguage==='en'?en:de}
 function field(label,key,value,options={}){const type=options.type||'text';return '<div class="field"><label for="'+escapeHtml(key)+'">'+escapeHtml(label)+'</label>'+('<textarea'?(type==='textarea'?'<textarea id="'+escapeHtml(key)+'" data-key="'+escapeHtml(key)+'">'+escapeHtml(value||'')+'</textarea>':'<input id="'+escapeHtml(key)+'" data-key="'+escapeHtml(key)+'" type="'+escapeHtml(type)+'" value="'+escapeHtml(value||'')+'">'):'')+(options.hint?'<span class="hint">'+escapeHtml(options.hint)+'</span>':'')+'</div>'}
 function card(title,value){return '<div class="card"><h3>'+escapeHtml(title)+'</h3><div>'+escapeHtml(value)+'</div></div>'}
 function boolRow(label,key,value){return '<div class="row"><div><strong>'+escapeHtml(label)+'</strong></div><input type="checkbox" data-setting="'+escapeHtml(key)+'" '+(value?'checked':'')+'></div>'}
@@ -8240,23 +8308,81 @@ else if(page==='Cache und Synchronisierung')h='<h2>Cache und Synchronisierung</h
 else if(page==='Sicherheit')h='<h2>Sicherheit</h2>'+boolRow('Workspace Trust erforderlich','nexMemory.security.requireWorkspaceTrust',state?.requireTrust??true)+boolRow('Geheimnisschutz','nexMemory.security.secretProtection',true)+'<p class="hint">API-Keys werden ausschlie\xDFlich in SecretStorage gespeichert.</p>';
 else if(page==='Diagnose')h='<h2>Diagnose</h2><div class="actions"><button class="btn" data-command="nexMemory.runDiagnostics">Diagnose ausf\xFChren</button><button class="btn secondary" data-command="nexMemory.openLog">Protokoll \xF6ffnen</button></div>';
 else if(page==='Erweitert')h='<h2>Erweitert</h2>'+boolRow('Benachrichtigungen','nexMemory.notifications.enabled',true)+'<h3>Zeit\xFCberschreitungen</h3><div class="form-grid">'+field('Verbindungstest (ms)','nexMemory.timeout.connectionTest',state?.timeoutConnectionTest||10000,{type:'number'})+field('Allgemeiner API-Timeout (ms)','nexMemory.timeout.api',state?.timeoutApi||30000,{type:'number'})+field('Recall-Timeout (ms)','nexMemory.timeout.recall',state?.timeoutRecall||60000,{type:'number'})+field('Retain-Timeout (ms)','nexMemory.timeout.retain',state?.timeoutRetain||180000,{type:'number'})+field('Reflect-Timeout (ms)','nexMemory.timeout.reflect',state?.timeoutReflect||300000,{type:'number'})+field('Statusabfrage-Timeout (ms)','nexMemory.timeout.status',state?.timeoutStatus||15000,{type:'number'})+'</div><h3>Asynchrone Speicherung</h3>'+boolRow('Asynchrone Speicherung bevorzugen','nexMemory.retain.asyncPreferred',state?.retainAsyncPreferred??true)+boolRow('Nach Timeout status pr\xFCfen','nexMemory.retain.verifyAfterTimeout',state?.retainVerifyAfterTimeout??true)+boolRow('Duplikatschutz','nexMemory.retain.duplicateProtection',state?.retainDuplicateProtection??true)+field('Maximale \xDCberpr\xFCfungsdauer (ms)','nexMemory.retain.maxVerificationMs',state?.retainMaxVerificationMs||300000,{type:'number'});
-else h='<h2>\xDCber NexMemory</h2><div class="card"><h3>Version 0.3.13</h3><p>'+((state?.memoryLanguage||'de')==='en'?'Standalone VS Code extension for project-scoped Hindsight memory banks.':'Unabh\xE4ngige VS-Code-Erweiterung f\xFCr projektbezogene Hindsight-Speicherbanken.')+'</p><p><strong>Autor:</strong> Ronny Grobel</p><p><a href="https://www.apex-project.de" target="_blank">https://www.apex-project.de</a></p><p><strong>GitHub:</strong> <a href="https://github.com/OHV-IT/NexMemory" target="_blank">OHV-IT/NexMemory</a></p></div>';
+else h='<h2>\xDCber NexMemory</h2><div class="card"><h3>Version '+escapeHtml(state?.version||'\u2013')+'</h3><p>'+((state?.memoryLanguage||'de')==='en'?'Standalone VS Code extension for project-scoped Hindsight memory banks.':'Unabh\xE4ngige VS-Code-Erweiterung f\xFCr projektbezogene Hindsight-Speicherbanken.')+'</p><p><strong>Autor:</strong> Ronny Grobel</p><p><a href="https://www.apex-project.de" target="_blank">https://www.apex-project.de</a></p><p><strong>GitHub:</strong> <a href="https://github.com/OHV-IT/NexMemory" target="_blank">OHV-IT/NexMemory</a></p></div>';
+if(page==='Dashboard'||page==='Projektged\xE4chtnis')h+='<div id="initialization-card" style="margin-top:14px"></div>';
+if(page==='Projektged\xE4chtnis')h+='<div style="margin-top:18px">'+(state?.projects?.[0]?.bankId&&state.projects[0].bankId!==state.globalBankId?missionPage(true):'<p class="hint">F\xFCr Projektmissionen ist eine g\xFCltige Projektbank erforderlich.</p>')+'</div>';
+if(page==='Globales Ged\xE4chtnis')h+='<div id="global-initialization-card" style="margin-top:14px"></div>';
 document.getElementById('main').innerHTML='<section class="page active">'+h+'</section>';
 bindPage();
+refreshInitializationCard();
+refreshGlobalInitializationCard();
 if(page==='Dashboard'&&state)fillDashboard();
 if(page==='Remote-Entwicklung'&&state)fillRemote();
 if(page==='Speicherbanken')loadBanks();
-if(page==='Missionen und Direktiven')loadMission();
+if((page==='Missionen und Direktiven'||page==='Projektged\xE4chtnis')&&document.getElementById('mission-editor'))loadMission();
 if(page==='Aktivit\xE4tsprotokoll')fillActivity();
 if(page==='Cache und Synchronisierung')fillCache();
 if(page==='Agentenintegration')fillAgentIntegration();
 if(page==='MCP-Server')fillMcpTools();
 }
+function refreshGlobalInitializationCard(){
+  const target=document.getElementById('global-initialization-card');if(!target)return;
+  const s=state?.globalInitialization;
+  target.innerHTML='<div class="card"><h3>Globales Grundwissen initialisieren</h3><p>Zielbank: <strong>'+escapeHtml(state?.globalBankId||'Nicht konfiguriert')+'</strong></p><p class="hint">Nur ausdr\xFCcklich eingegebene und best\xE4tigte globale Erkenntnisse werden \xFCbertragen. Projektdateien sowie Missionen und Direktiven bleiben unver\xE4ndert.</p><p>'+escapeHtml(s?.phase||'Nicht initialisiert')+(s?.pendingOperations?' \xB7 Verarbeitung unbest\xE4tigt':'')+'</p>'+(s?.errors||[]).map(e=>'<p class="hint">'+escapeHtml(e)+'</p>').join('')+'<button class="btn" id="global-initialization-start">Globales Grundwissen initialisieren</button></div>';
+  document.getElementById('global-initialization-start').onclick=openGlobalInitializationDialog;
+}
+function openGlobalInitializationDialog(){
+  const dialog=document.createElement('dialog');dialog.style.cssText='max-width:620px;width:90%;background:var(--vscode-editor-background);color:var(--vscode-foreground);border:1px solid var(--vscode-widget-border);padding:20px';
+  dialog.innerHTML='<h3>Globales Grundwissen freigeben</h3><p>Zielbank: <strong>'+escapeHtml(state?.globalBankId||'Nicht konfiguriert')+'</strong></p><div class="field"><label for="global-knowledge">Ausdr\xFCcklich freigegebene globale Erkenntnis</label><textarea id="global-knowledge" style="min-height:120px"></textarea></div><div class="actions"><button class="btn secondary" id="global-close">Abbrechen</button><button class="btn" id="global-start">Weiter zur Best\xE4tigung</button></div>';
+  document.body.appendChild(dialog);dialog.showModal();
+  dialog.querySelector('#global-close').onclick=()=>dialog.close();
+  dialog.addEventListener('close',()=>dialog.remove());
+  dialog.querySelector('#global-start').onclick=()=>{const value=dialog.querySelector('#global-knowledge').value.trim();if(!value)return;vscode.postMessage({type:'startGlobalInitialization',value});dialog.close()};
+}
+function refreshInitializationCard(){
+  const target=document.getElementById('initialization-card');if(!target)return;
+  const project=state?.projects?.[0], saved=state?.projectInitialization;
+  const s=saved?.bankId===project?.bankId?saved:null;
+  const status=s?.status||'not_initialized';
+  const labels={not_initialized:tr('Noch nicht initialisiert','Not initialized'),running:tr('Analyse l\xE4uft','Analysis running'),paused:tr('Analyse pausiert','Analysis paused'),completed:tr('Abgeschlossen','Completed'),failed:tr('Fehlgeschlagen','Failed'),interrupted:tr('Unterbrochen / unbest\xE4tigt','Interrupted / unconfirmed')};
+  const action={not_initialized:tr('Projekt initialisieren','Initialize project'),running:tr('Analyse pausieren','Pause analysis'),paused:tr('Analyse fortsetzen','Resume analysis'),completed:tr('Projektwissen aktualisieren','Update project knowledge'),failed:tr('Erneut versuchen','Retry'),interrupted:tr('Analyse fortsetzen','Resume analysis')};
+  target.innerHTML='<div class="card"><h3>Projektinitialisierung</h3><p><strong>Projekt:</strong> '+escapeHtml(project?.name||'Kein Workspace')+'<br><strong>Zielbank:</strong> '+escapeHtml(project?.bankId||'Nicht zugeordnet')+'<br><strong>Status:</strong> '+escapeHtml(labels[status]||status)+'</p>'
+    +(!s?'<p>F\xFCr dieses Projekt wurde noch keine Projektanalyse durchgef\xFChrt.</p>':'<p>'+escapeHtml(s.phase)+' \xB7 '+escapeHtml(s.progress||0)+' %<br>'+escapeHtml(s.currentFile||'')+'<br>Dateien: '+escapeHtml(s.analyzedFiles||0)+' / '+escapeHtml(s.totalFiles||0)+' \xB7 Ge\xE4ndert: '+escapeHtml(s.changedFiles||0)+' \xB7 Erkenntnisse: '+escapeHtml(s.recognizedInsights||0)+' \xB7 Gespeichert: '+escapeHtml(s.savedMemories||0)+' \xB7 Ausstehend: '+escapeHtml(s.pendingOperations||0)+' \xB7 Fehler: '+escapeHtml((s.errors||[]).length)+'</p><progress max="100" value="'+escapeHtml(s.progress||0)+'"></progress><p class="hint">Vergangen: <span id="initialization-elapsed">'+escapeHtml(Math.round((s.elapsedMs||0)/1000))+'</span> s \xB7 Restzeit: '+escapeHtml(Math.round((s.estimatedRemainingMs||0)/1000))+' s<br>Modell: '+escapeHtml(s.model||'\u2013')+' \xB7 Letzte vollst\xE4ndige Analyse: '+escapeHtml(s.lastFullAnalysisAt||'\u2013')+' \xB7 Letzte Aktualisierung: '+escapeHtml(s.lastUpdatedAt||'\u2013')+'</p>'+(s.errors||[]).map(e=>'<p class="hint">'+escapeHtml(e)+'</p>').join(''))
+    +'<div class="actions"><button class="btn" id="initialization-primary">'+escapeHtml(action[status]||action.not_initialized)+'</button>'+(status==='running'||status==='paused'?'<button class="btn secondary" id="initialization-cancel">Abbrechen</button>':'')+(!project?.bankId?'<button class="btn secondary" id="initialization-bank">Projektbank zuordnen</button>':'')+'<button class="btn secondary" id="initialization-server">Server konfigurieren</button></div><details><summary>Weitere Aktionen</summary><div class="actions" style="margin-top:8px">'+(status==='running'||status==='paused'?'':'<button class="btn secondary" id="initialization-full">Vollst\xE4ndig neu analysieren</button><button class="btn secondary" id="initialization-configure">Analyse konfigurieren</button>')+'<button class="btn secondary" id="initialization-gaps">Wissensl\xFCcken pr\xFCfen</button><button class="btn secondary" id="initialization-log">Analyseprotokoll anzeigen</button></div></details></div>';
+  document.getElementById('initialization-primary').onclick=()=>{if(status==='running')vscode.postMessage({type:'pauseInitialization'});else if(status==='paused'||status==='interrupted')vscode.postMessage({type:'resumeInitialization'});else openInitializationDialog()};
+  const cancel=document.getElementById('initialization-cancel');if(cancel)cancel.onclick=()=>vscode.postMessage({type:'cancelInitialization'});
+  const bank=document.getElementById('initialization-bank');if(bank)bank.onclick=()=>vscode.postMessage({type:'command',command:'nexMemory.selectBank'});
+  document.getElementById('initialization-server').onclick=()=>navigate('Hindsight-Server');
+  const full=document.getElementById('initialization-full');if(full)full.onclick=()=>openInitializationDialog(true);
+  const configure=document.getElementById('initialization-configure');if(configure)configure.onclick=()=>openInitializationDialog(false);
+  document.getElementById('initialization-gaps').onclick=()=>vscode.postMessage({type:'checkInitializationGaps'});
+  document.getElementById('initialization-log').onclick=()=>vscode.postMessage({type:'command',command:'nexMemory.openLog'});
+}
+function openInitializationDialog(full=false){
+  const project=state?.projects?.[0];if(!project?.bankId){const n=document.getElementById('notice');n.className='notice error';n.textContent='Bitte zuerst eine Projektbank zuordnen.';setTimeout(()=>n.textContent='',5000);return}
+  const dialog=document.createElement('dialog');dialog.style.cssText='max-width:620px;width:90%;background:var(--vscode-editor-background);color:var(--vscode-foreground);border:1px solid var(--vscode-widget-border);padding:20px';
+  dialog.innerHTML='<h3>Projekt initialisieren</h3><p>Projekt: '+escapeHtml(project.name)+'<br>Zielbank: <strong>'+escapeHtml(project.bankId)+'</strong></p><p class="hint">Das Modell erh\xE4lt ausschlie\xDFlich aggregierte Dateistatistiken, keine Dateiinhalte. Die Analyse beschreibt daher keine vollst\xE4ndige Projektarchitektur.</p><div class="field"><label for="init-model">Analysemodell</label><select id="init-model"><option value="">Modelle werden geladen \u2026</option></select></div><div class="field"><label for="init-intensity">Analyseintensit\xE4t</label><select id="init-intensity"><option value="quick">Schnell</option><option value="standard" selected>Standard</option><option value="deep">Umfangreich</option></select></div><div class="field"><label for="init-exclude">Ausschlussmuster (eines pro Zeile)</label><textarea id="init-exclude" style="min-height:70px"></textarea></div><label><input id="init-architecture" type="checkbox" checked> Importstatistiken ber\xFCcksichtigen</label><br><label><input id="init-database" type="checkbox" checked> Datenbankstatistiken ber\xFCcksichtigen</label><br><label><input id="init-tasks" type="checkbox" checked> Aufgabenmarkierungen z\xE4hlen</label><br><label><input id="init-existing" type="checkbox"> Bereits gekennzeichnete Erinnerungen pr\xFCfen</label><br><label><input id="init-verify" type="checkbox"> Speicherung per Recall best\xE4tigen</label><p class="hint">Duplikatschutz ist immer aktiv. Andere Analyseoptionen sind derzeit nicht verf\xFCgbar.</p><p class="hint" id="init-error"></p><div class="actions"><button class="btn secondary" id="init-close">Abbrechen</button><button class="btn" id="init-start">Initialisierung starten</button></div>';
+  dialog.querySelector('#init-error').insertAdjacentHTML('beforebegin','<label><input id="init-git" type="checkbox"> Git-Commits z\xE4hlen</label><br><label><input id="init-default" type="checkbox"> Einstellungen als pers\xF6nlichen Standard speichern</label><br><p class="hint" id="init-preview">Dateien werden ermittelt \u2026</p>');
+  const defaults=state?.initializationDefaults||{};
+  if(['quick','standard','deep'].includes(defaults.intensity))dialog.querySelector('#init-intensity').value=defaults.intensity;
+  if(full)dialog.querySelector('#init-intensity').value='deep';
+  if(Array.isArray(defaults.excludePatterns))dialog.querySelector('#init-exclude').value=defaults.excludePatterns.join('\\n');
+  for(const [id,key] of [['init-architecture','architecture'],['init-database','database'],['init-tasks','openTasks'],['init-git','gitHistory'],['init-existing','considerExisting'],['init-verify','verifyStorage'],['init-default','savePersonalDefault']])if(typeof defaults[key]==='boolean')dialog.querySelector('#'+id).checked=defaults[key];
+  const preview=()=>{const previewId=++initializationPreviewId;dialog.querySelector('#init-preview').textContent='Dateien werden ermittelt \u2026';vscode.postMessage({type:'previewInitialization',previewId,options:{intensity:dialog.querySelector('#init-intensity').value,excludePatterns:dialog.querySelector('#init-exclude').value.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean)}})};
+  let previewTimer;dialog.querySelector('#init-intensity').onchange=preview;dialog.querySelector('#init-exclude').oninput=()=>{clearTimeout(previewTimer);previewTimer=setTimeout(preview,300)};
+  document.body.appendChild(dialog);dialog.showModal();
+  dialog.querySelector('#init-close').onclick=()=>dialog.close();
+  dialog.addEventListener('close',()=>{clearTimeout(previewTimer);initializationPreviewId++;dialog.remove()});
+  dialog.querySelector('#init-start').onclick=()=>{const model=dialog.querySelector('#init-model').value;if(!model){dialog.querySelector('#init-error').textContent='Bitte ein verf\xFCgbares Analysemodell ausw\xE4hlen.';return}vscode.postMessage({type:'startInitialization',options:{bankId:project.bankId,model,intensity:dialog.querySelector('#init-intensity').value,excludePatterns:dialog.querySelector('#init-exclude').value.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean),architecture:dialog.querySelector('#init-architecture').checked,database:dialog.querySelector('#init-database').checked,openTasks:dialog.querySelector('#init-tasks').checked,gitHistory:dialog.querySelector('#init-git').checked,considerExisting:dialog.querySelector('#init-existing').checked,verifyStorage:dialog.querySelector('#init-verify').checked,savePersonalDefault:dialog.querySelector('#init-default').checked,reanalyzeUnchanged:full}});dialog.close()};
+  vscode.postMessage({type:'initializationModels'});
+  preview();
+}
+setInterval(()=>{const s=state?.projectInitialization,el=document.getElementById('initialization-elapsed');if(el&&s?.status==='running'&&s.startedAt){const start=Date.parse(s.startedAt);if(Number.isFinite(start))el.textContent=String(Math.max(0,Math.round((Date.now()-start)/1000)))}},1000);
 function connectionPage(){const p=profiles[0]||{id:'default',name:'Standard',serverUrl:'',apiBasePath:'/v1/default',mcpBasePath:'/mcp',authMethod:'none',timeout:15000,maxRetries:3,enabled:true};return '<h2>Hindsight-Server</h2><div class="form-grid">'+field('Profilname','profile-name',p.name)+'<div></div>'+field('Server-URL','profile-url',p.serverUrl,{hint:'Zum Beispiel http://hindsight:8888'})+field('API-Basispfad','profile-api',p.apiBasePath,{hint:'/v1/default'})+field('MCP-Basispfad','profile-mcp',p.mcpBasePath,{hint:'/mcp'})+field('Timeout (ms)','profile-timeout',p.timeout,{type:'number'})+field('Wiederholungsversuche','profile-retries',p.maxRetries,{type:'number'})+'<div class="field"><label for="profile-auth">Authentifizierung</label><select id="profile-auth"><option value="none" '+(p.authMethod==='none'?'selected':'')+'>Keine Authentifizierung</option><option value="bearer" '+(p.authMethod==='bearer'?'selected':'')+'>Bearer Token</option><option value="api-key" '+(p.authMethod==='api-key'?'selected':'')+'>API-Key Header</option><option value="custom" '+(p.authMethod==='custom'?'selected':'')+'>Benutzerdefinierter Header</option></select></div>'+field('Name des benutzerdefinierten Headers','profile-header',p.customHeaderName||'','')+'</div><div class="actions" style="margin-top:14px"><button class="btn" id="set-key">API-Key hinterlegen</button><button class="btn secondary" id="remove-key">API-Key entfernen</button><button class="btn" id="test-profile">Verbindung testen</button><button class="btn" id="save-profile">Als Profil speichern</button></div><div id="connection-result" class="hint"></div>'}
 function globalPage(){return '<h2>Globales Ged\xE4chtnis</h2>'+boolRow('Globales Ged\xE4chtnis aktivieren','nexMemory.globalMemory.enabled',state?.globalEnabled??true)+boolRow('Konfiguration vor unbeabsichtigten \xC4nderungen sch\xFCtzen','nexMemory.globalMemory.protected',state?.globalProtected??true)+field('Speicherbank-ID','nexMemory.globalMemory.bankId',state?.globalBankId||'global',{hint:'Standard: global'})+'<p class="hint">Schreibzugriffe auf diese Bank erfordern eine ausdr\xFCckliche Best\xE4tigung und werden immer explizit protokolliert.</p>'+'<div class="actions" style="margin-top:14px"><button class="btn" id="load-banks">Speicherbanken laden</button><select id="global-bank"></select></div>'}
 function projectPage(){const p=state?.projects?.[0];return '<h2>Projektged\xE4chtnis</h2>'+boolRow('Projektged\xE4chtnis aktivieren','nexMemory.projectMemory.enabled',state?.projectEnabled??true)+card('Erkanntes Projekt',p?.name||'Kein Workspace')+card('Projekt-ID',p?.projectId||'Nicht erkannt')+card('Projektbank',p?.bankId||'Nicht zugeordnet')+card('Ausf\xFChrung',state?.environment||'Lokal')+'<div class="actions" style="margin-top:14px"><button class="btn" data-command="nexMemory.redetectProject">Projekt neu erkennen</button><button class="btn" data-command="nexMemory.selectBank">Speicherbank ausw\xE4hlen</button></div>'}
 function banksPage(){return '<h2>Speicherbanken</h2><div class="actions"><button class="btn" id="refresh-banks">Aktualisieren</button><button class="btn" data-command="nexMemory.createBank">Neue Speicherbank</button></div><table><thead><tr><th>ID</th><th>Beschreibung</th></tr></thead><tbody id="bank-rows"><tr><td colspan="2">Noch nicht geladen</td></tr></tbody></table>'}
-function missionPage(){const global=escapeHtml(state?.globalBankId||'global');const project=escapeHtml(state?.projects?.[0]?.bankId||'');return '<h2>Missionen und Direktiven</h2><div class="card"><strong>Aktueller Bearbeitungsmodus:</strong> <span id="mission-mode">Speicherbank</span><div class="form-grid" style="margin-top:10px"><div class="field"><label for="mission-bank">Speicherbank</label><select id="mission-bank"><option value="'+global+'" data-mode="GLOBAL">GLOBAL \u2013 '+global+'</option>'+ (project?'<option value="'+project+'" data-mode="PROJEKT">PROJEKT \u2013 '+project+'</option>':'') +'</select></div></div><span class="hint" id="mission-target"></span></div><div class="tabs"><button class="tab active" data-mission="retain_mission">Retain</button><button class="tab" data-mission="observations_mission">Observations</button><button class="tab" data-mission="reflect_mission">Reflect</button><button class="tab" data-mission="directives">Direktiven</button></div><div id="mission-editor"></div>'}
+function missionPage(preferProject=false){const global=escapeHtml(state?.globalBankId||'global');const project=escapeHtml(state?.projects?.[0]?.bankId||'');return '<h2>Missionen und Direktiven</h2><div class="card"><strong>Aktueller Bearbeitungsmodus:</strong> <span id="mission-mode">Speicherbank</span><div class="form-grid" style="margin-top:10px"><div class="field"><label for="mission-bank">Speicherbank</label><select id="mission-bank"><option value="'+global+'" data-mode="GLOBAL">GLOBAL \u2013 '+global+'</option>'+ (project?'<option value="'+project+'" data-mode="PROJEKT" '+(preferProject?'selected':'')+'>PROJEKT \u2013 '+project+'</option>':'') +'</select></div></div><span class="hint" id="mission-target"></span></div><div class="tabs"><button class="tab active" data-mission="retain_mission">Retain</button><button class="tab" data-mission="observations_mission">Observations</button><button class="tab" data-mission="reflect_mission">Reflect</button><button class="tab" data-mission="directives">Direktiven</button></div><div id="mission-editor"></div>'}
 function missionEditor(mission){const english=state?.memoryLanguage==='en';const templates=english?{retain_mission:'Extract durable knowledge about the user, working methods, technical preferences, infrastructure, development rules, security requirements, architecture decisions and reusable solutions. Distinguish confirmed facts, binding instructions and assumptions. Ignore temporary tasks, irrelevant content and sensitive credentials.',observations_mission:'Analyze stored facts, identify durable patterns and consolidated relationships. Detect contradictory or outdated knowledge. Do not derive general rules from isolated events. Formulate observations in English.',reflect_mission:'Use existing knowledge for accurate, practical and current answers. Consider user preferences, infrastructure, security rules and architecture decisions. Detect contradictions and do not invent missing information.'}:{retain_mission:'Extrahiere langfristig relevantes Wissen \xFCber den Benutzer, seine Arbeitsweisen, technischen Pr\xE4ferenzen, Infrastruktur, Entwicklungsrichtlinien, Sicherheitsanforderungen, Architekturentscheidungen und wiederverwendbare Probleml\xF6sungen. Unterscheide best\xE4tigte Fakten, verbindliche Anweisungen und Annahmen. Ignoriere tempor\xE4re Aufgaben, irrelevante Inhalte und sensible Zugangsdaten.',observations_mission:'Analysiere gespeicherte Fakten, erkenne langfristige Muster und konsolidierte Zusammenh\xE4nge. Erkenne widerspr\xFCchliche und veraltete Erkenntnisse. Leite keine allgemeinen Regeln aus einzelnen Ereignissen ab. Formuliere Beobachtungen auf Deutsch.',reflect_mission:'Nutze vorhandenes Wissen f\xFCr pr\xE4zise, praxisorientierte und aktuelle Antworten. Ber\xFCcksichtige Benutzerpr\xE4ferenzen, Infrastruktur, Sicherheitsrichtlinien und Architekturentscheidungen. Erkenne Widerspr\xFCche und erfinde keine fehlenden Informationen.'};if(mission==='directives')return '<p class="hint">'+(english?'Directive management requires a server-supported directive API. No foreign bank data or deletions are performed.':'Direktivenverwaltung erfordert eine serverseitig unterst\xFCtzte Direktiven-Funktion. Diese Ansicht f\xFChrt keine fremden Speicherbankdaten oder L\xF6schungen aus.')+'</p>';return '<div class="actions"><button class="btn" id="load-mission">'+(english?'Load from server':'Vom Server laden')+'</button><button class="btn" id="save-mission">'+(english?'Save mission':'Mission speichern')+'</button><button class="btn secondary" id="default-mission">'+(english?'Load English template':'Deutsche Vorlage laden')+'</button></div><textarea id="mission-text" style="width:100%;min-height:260px;margin-top:12px" data-mission="'+mission+'"></textarea><div class="hint" id="mission-count"></div>'}
 function bindPage(){document.querySelectorAll('[data-command]').forEach(b=>b.onclick=()=>vscode.postMessage({type:'command',command:b.dataset.command}));document.querySelectorAll('[data-setting]').forEach(b=>b.onchange=()=>{dirty=true;updateDirty();vscode.postMessage({type:'setSetting',key:b.dataset.setting,value:b.type==='checkbox'?b.checked:b.value})});document.querySelectorAll('[data-key]').forEach(b=>b.oninput=()=>{dirty=true;updateDirty()});const missionBank=document.getElementById('mission-bank');if(missionBank){const updateTarget=()=>{const option=missionBank.selectedOptions[0];const mode=option?.dataset.mode||'Speicherbank';document.getElementById('mission-mode').textContent=mode;document.getElementById('mission-target').textContent=mode+' \u2013 '+missionBank.value+(mode==='GLOBAL'?' \u2013 Gesch\xFCtzt':'')};missionBank.onchange=()=>{updateTarget();const active=document.querySelector('.tab.active');if(active?.dataset.mission!=='directives')vscode.postMessage({type:'loadMission',bankId:missionBank.value,mission:active?.dataset.mission||'retain_mission'})};updateTarget()}
 const setKey=document.getElementById('set-key');if(setKey)setKey.onclick=()=>vscode.postMessage({type:'setApiKey',profileId:currentProfile().id});const remove=document.getElementById('remove-key');if(remove)remove.onclick=()=>vscode.postMessage({type:'removeApiKey',profileId:currentProfile().id});const test=document.getElementById('test-profile');if(test)test.onclick=testProfile;const save=document.getElementById('save-profile');if(save)save.onclick=saveProfile;
@@ -8281,6 +8407,7 @@ document.getElementById('save').onclick=()=>{document.querySelectorAll('[data-se
 document.getElementById('discard').onclick=()=>{dirty=false;updateDirty();renderPage(active)}
 document.getElementById('reset').onclick=()=>{if(confirm('Standardwerte wiederherstellen?'))vscode.postMessage({type:'command',command:'nexMemory.resetSettings'})}
 document.getElementById('search').oninput=e=>{const q=e.target.value.toLowerCase();document.querySelectorAll('.nav-item').forEach(b=>b.hidden=!!q&&!b.textContent.toLowerCase().includes(q))}
+window.addEventListener('message',event=>{const m=event.data;if(m.type==='initializationState'&&state){state.projectInitialization=m.state;refreshInitializationCard()}if(m.type==='globalInitializationState'&&state){state.globalInitialization=m.state;refreshGlobalInitializationCard()}if(m.type==='initializationDefaults'&&state)state.initializationDefaults=m.defaults;if(m.type==='initializationPreview'&&m.previewId===initializationPreviewId){const el=document.getElementById('init-preview');if(el)el.textContent=m.error||('Relevante Dateien: '+m.preview.fileCount+(m.preview.complete?'':' (Auswahl begrenzt)')+' \xB7 gesch\xE4tzte Eingabetokens: ca. '+m.preview.estimatedInputTokens+' (ohne Ausgabe) \xB7 gro\xDFe Dateien \xFCbersprungen: '+m.preview.skippedLargeFiles)}if(m.type==='initializationModels'){initializationModels=m.models||[];const select=document.getElementById('init-model');if(select){select.innerHTML=initializationModels.length?initializationModels.map(model=>'<option value="'+escapeHtml(model.id)+'">'+escapeHtml(model.name)+'</option>').join(''):'<option value="">Kein Modell verf\xFCgbar</option>';if(initializationModels.some(model=>model.id===state?.initializationDefaults?.model))select.value=state.initializationDefaults.model}}});
 window.addEventListener('message',event=>{const m=event.data;if(m.type==='navigate')navigate(m.section);if(m.type==='state'){state=m.state;profiles=m.state.profiles||[];renderPage(active)}if(m.type==='testResult'){const r=m.result;const el=document.getElementById('connection-result');if(el)el.textContent=r.ok?'Server erreichbar. API und Speicherbanken konnten gepr\xFCft werden.':('Verbindung fehlgeschlagen: '+(r.error||'Unbekannter Fehler'))}if(m.type==='banks'){const rows=document.getElementById('bank-rows');const select=document.getElementById('global-bank');if(rows)rows.innerHTML=(m.banks||[]).length?(m.banks||[]).map(b=>'<tr><td>'+escapeHtml(b.bank_id||b.id||'')+'</td><td>'+escapeHtml(b.description||'')+'</td></tr>').join(''):'<tr><td colspan="2">Keine Speicherbanken verf\xFCgbar</td></tr>';if(select){select.innerHTML=(m.banks||[]).map(b=>'<option value="'+escapeHtml(b.bank_id||b.id||'')+'">'+escapeHtml(b.bank_id||b.id||'')+'</option>').join('')}}if(m.type==='mission'){const bank=document.getElementById('mission-bank');const active=document.querySelector('.tab.active');const text=document.getElementById('mission-text');if(text&&(!bank||bank.value===m.bankId)&&(!active||active.dataset.mission===m.mission)){text.value=m.value||'';text.oninput()} }if(m.type==='notice'){const n=document.getElementById('notice');n.className='notice '+(m.level==='error'?'error':'');n.textContent=m.text;setTimeout(()=>n.textContent='',5000)}});
 navMarkup();navigate('Dashboard');
 vscode.postMessage({type:'getState'});
@@ -8602,10 +8729,21 @@ var CacheService = class {
   root;
   filePath;
   inFlight = /* @__PURE__ */ new Map();
+  loading;
+  persistence = Promise.resolve();
   normalizeServer(serverUrl) {
     return serverUrl.trim().replace(/\/+$/, "").toLowerCase();
   }
   async load() {
+    if (this.file) return;
+    if (!this.loading) this.loading = this.loadFromDisk();
+    try {
+      await this.loading;
+    } finally {
+      this.loading = void 0;
+    }
+  }
+  async loadFromDisk() {
     if (!this.file && this.filePath) {
       try {
         const raw = await fs2.promises.readFile(this.filePath, "utf8");
@@ -8619,10 +8757,14 @@ var CacheService = class {
             lastSyncAt: typeof parsed.lastSyncAt === "string" ? parsed.lastSyncAt : void 0
           };
         } else {
-          this.file = { schema: 1, entries: {}, drafts: {}, pendingRetains: {} };
+          throw new Error("Ung\xFCltiges Cache-Format.");
         }
-      } catch {
-        this.file = { schema: 1, entries: {}, drafts: {}, pendingRetains: {} };
+      } catch (error62) {
+        if (error62 && typeof error62 === "object" && "code" in error62 && error62.code === "ENOENT") {
+          this.file = { schema: 1, entries: {}, drafts: {}, pendingRetains: {} };
+        } else {
+          throw new Error(`NexMemory-Cache konnte nicht geladen werden: ${error62 instanceof Error ? error62.message : String(error62)}`);
+        }
       }
     }
     if (!this.file) this.file = { schema: 1, entries: {}, drafts: {}, pendingRetains: {} };
@@ -8682,7 +8824,7 @@ var CacheService = class {
   async getPendingRetains(profileId, server, bankId) {
     await this.load();
     return Object.values(this.file.pendingRetains ?? {}).filter(
-      (operation) => (!profileId || operation.profileId === profileId) && (!server || operation.server === this.normalizeServer(server)) && (!bankId || operation.bankId === bankId)
+      (operation) => (!profileId || operation.profileId === profileId) && (!server || this.normalizeServer(operation.server) === this.normalizeServer(server)) && (!bankId || operation.bankId === bankId)
     );
   }
   async updatePendingRetain(operationId, update) {
@@ -8735,7 +8877,7 @@ var CacheService = class {
       missionCount: entries.filter((entry) => entry.type === "missions").length,
       directiveCount: entries.filter((entry) => entry.type === "directives").length,
       draftCount: Object.keys(this.file?.drafts ?? {}).length,
-      pendingRetainCount: Object.keys(this.file?.pendingRetains ?? {}).length,
+      pendingRetainCount: Object.values(this.file?.pendingRetains ?? {}).filter((operation) => ["pending", "submitted", "processing", "unknown", "not_found"].includes(operation.status)).length,
       lastSyncAt: this.file?.lastSyncAt,
       sizeBytes,
       root: this.root
@@ -8765,15 +8907,21 @@ var CacheService = class {
   }
   async persist() {
     if (!this.filePath) return;
-    await fs2.promises.mkdir(this.root, { recursive: true });
-    const temp = `${this.filePath}.${process.pid}.tmp`;
-    await fs2.promises.writeFile(temp, JSON.stringify(this.file, null, 2), { encoding: "utf8", mode: 384 });
-    await fs2.promises.rename(temp, this.filePath);
+    const snapshot = JSON.stringify(this.file, null, 2);
+    const write = async () => {
+      await fs2.promises.mkdir(this.root, { recursive: true });
+      const temp = `${this.filePath}.${process.pid}.tmp`;
+      await fs2.promises.writeFile(temp, snapshot, { encoding: "utf8", mode: 384 });
+      await fs2.promises.rename(temp, this.filePath);
+    };
+    const current = this.persistence.then(write, write);
+    this.persistence = current;
+    await current;
   }
 };
 
 // src/core/ExtensionController.ts
-var import_node_crypto2 = require("node:crypto");
+var import_node_crypto3 = require("node:crypto");
 
 // src/mcp/CentralMcpServer.ts
 var http2 = __toESM(require("node:http"));
@@ -9152,8 +9300,8 @@ function getErrorMap() {
 
 // node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path: path4, errorMaps, issueData } = params;
-  const fullPath = [...path4, ...issueData.path || []];
+  const { data, path: path5, errorMaps, issueData } = params;
+  const fullPath = [...path5, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -9268,11 +9416,11 @@ var errorUtil;
 
 // node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path4, key) {
+  constructor(parent, value, path5, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path4;
+    this._path = path5;
     this._key = key;
   }
   get path() {
@@ -13227,10 +13375,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path4) {
-  if (!path4)
+function getElementAtPath(obj, path5) {
+  if (!path5)
     return obj;
-  return path4.reduce((acc, key) => acc?.[key], obj);
+  return path5.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -13570,11 +13718,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path4, issues) {
+function prefixIssues(path5, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path4);
+    iss.path.unshift(path5);
     return iss;
   });
 }
@@ -14036,16 +14184,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path4 = []) => {
+  const processError = (error63, path5 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path4, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path5, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
       } else {
-        const fullpath = [...path4, ...issue2.path];
+        const fullpath = [...path5, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -14084,17 +14232,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path4 = []) => {
+  const processError = (error63, path5 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path4, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path5, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
       } else {
-        const fullpath = [...path4, ...issue2.path];
+        const fullpath = [...path5, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -14133,8 +14281,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path4 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path4) {
+  const path5 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path5) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -29685,11 +29833,11 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path4) {
-  if (path4.length === 0) {
+function getDotPath(path5) {
+  if (path5.length === 0) {
     return "object root";
   }
-  return path4.reduce((acc, seg, index) => {
+  return path5.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -31916,13 +32064,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path4 = ref.slice(1).split("/").filter(Boolean);
-  if (path4.length === 0) {
+  const path5 = ref.slice(1).split("/").filter(Boolean);
+  if (path5.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path4[0] === defsKey) {
-    const key = path4[1] === void 0 ? void 0 : decodeJSONPointerSegment(path4[1]);
+  if (path5[0] === defsKey) {
+    const key = path5[1] === void 0 ? void 0 : decodeJSONPointerSegment(path5[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -38306,8 +38454,8 @@ var validateRequestTarget = (target) => {
   const query = target.indexOf("?");
   const backslash = target.indexOf("\\");
   if (backslash !== -1 && (query === -1 || backslash < query)) throw new RequestError("Backslash in request path");
-  const path4 = query === -1 ? target : target.slice(0, query);
-  if (path4.includes("%") && reEncodedDotSegment.test(path4)) throw new RequestError("Encoded dot segment in request path");
+  const path5 = query === -1 ? target : target.slice(0, query);
+  if (path5.includes("%") && reEncodedDotSegment.test(path5)) throw new RequestError("Encoded dot segment in request path");
 };
 var buildUrl = (scheme, host, incomingUrl) => {
   const url2 = `${scheme}://${host}${incomingUrl}`;
@@ -40606,6 +40754,473 @@ var CentralMcpServer = class {
   }
 };
 
+// src/projects/ProjectInitializationService.ts
+var vscode7 = __toESM(require("vscode"));
+var fs3 = __toESM(require("node:fs"));
+var path4 = __toESM(require("node:path"));
+var import_node_crypto2 = require("node:crypto");
+var import_node_child_process = require("node:child_process");
+var import_node_util = require("node:util");
+var execFileAsync = (0, import_node_util.promisify)(import_node_child_process.execFile);
+var ProjectInitializationService = class {
+  constructor(context, callbacks, storageScope = "project") {
+    this.callbacks = callbacks;
+    this.storage = storageScope === "global" ? context.globalState : context.workspaceState;
+    this.stateKey = storageScope === "global" ? "nexMemory.globalInitialization" : "nexMemory.projectInitialization";
+    this.state = this.storage.get(this.stateKey) ?? {
+      status: "not_initialized",
+      projectName: "Unbenanntes Projekt",
+      bankId: "",
+      model: "VS Code Agent",
+      analyzedFiles: 0,
+      changedFiles: 0,
+      savedMemories: 0,
+      totalFiles: 0,
+      recognizedInsights: 0,
+      pendingOperations: 0,
+      progress: 0,
+      phase: "Nicht initialisiert",
+      elapsedMs: 0,
+      estimatedRemainingMs: 0,
+      errors: []
+    };
+    if (this.state.status === "running" || this.state.status === "paused") {
+      this.state = { ...this.state, status: "interrupted", phase: "Analyse durch Neustart unterbrochen" };
+    }
+  }
+  callbacks;
+  stateKey;
+  dedupKey = "nexMemory.projectInitialization.dedupV1";
+  storage;
+  state;
+  paused = false;
+  cancelled = false;
+  running = false;
+  startedAt = 0;
+  abortController = new AbortController();
+  getState() {
+    return { ...this.state, errors: [...this.state.errors] };
+  }
+  async preview(intensity, excludePatterns) {
+    const result = await this.listRelevantFiles(intensity, excludePatterns);
+    return {
+      fileCount: result.files.length,
+      complete: result.complete,
+      estimatedInputTokens: result.files.length * 150,
+      skippedLargeFiles: result.skipped.length
+    };
+  }
+  setProject(projectName, bankId) {
+    if (!this.running) {
+      this.state = {
+        ...this.state,
+        projectName,
+        bankId,
+        lastUpdatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      void this.persist();
+    }
+  }
+  pause() {
+    if (this.state.status === "running") {
+      this.paused = true;
+      this.state.status = "paused";
+      this.state.phase = "Analyse pausiert";
+      this.state.elapsedMs = Date.now() - this.startedAt;
+      this.state.lastUpdatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      void this.persist();
+    }
+  }
+  resume() {
+    if (this.state.status === "paused") {
+      this.paused = false;
+      this.cancelled = false;
+      this.state.status = "running";
+      this.state.phase = "Analyse wird fortgesetzt";
+      this.state.lastUpdatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      void this.persist();
+    }
+  }
+  cancel() {
+    if (this.running) {
+      this.cancelled = true;
+      this.abortController.abort();
+      this.state.status = "interrupted";
+      this.state.phase = "Analyse abgebrochen";
+      this.state.elapsedMs = Date.now() - this.startedAt;
+      this.state.lastUpdatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      void this.persist();
+    }
+  }
+  async start(options, scope = "project") {
+    if (this.running) {
+      this.state.errors = ["Eine Projektinitialisierung l\xE4uft bereits."];
+      await this.persist();
+      return this.getState();
+    }
+    const targets = this.callbacks.getTargets();
+    const bankId = options.bankId?.trim();
+    const validTarget = !!targets.profileScope && (scope === "project" ? !!bankId && !!targets.projectBankId && bankId === targets.projectBankId && bankId !== targets.globalBankId : !!bankId && bankId === targets.globalBankId);
+    if (!validTarget) {
+      this.state.status = "failed";
+      this.state.phase = "Ung\xFCltige Ziel-Speicherbank";
+      this.state.errors = ["Die Zielbank muss der aktiven Projektbank entsprechen und darf nicht die globale Speicherbank sein."];
+      await this.persist();
+      return this.getState();
+    }
+    this.running = true;
+    this.paused = false;
+    this.cancelled = false;
+    this.abortController = new AbortController();
+    this.startedAt = Date.now();
+    this.state = {
+      ...this.state,
+      status: "running",
+      projectName: options.projectName,
+      bankId: options.bankId,
+      model: options.model,
+      lastUpdatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      analyzedFiles: 0,
+      changedFiles: 0,
+      savedMemories: 0,
+      totalFiles: 0,
+      recognizedInsights: 0,
+      pendingOperations: 0,
+      progress: 0,
+      phase: "Projektdateien werden ermittelt",
+      elapsedMs: 0,
+      startedAt: new Date(this.startedAt).toISOString(),
+      estimatedRemainingMs: 0,
+      errors: [],
+      options
+    };
+    await this.persist();
+    void this.run(options, scope, targets.profileScope);
+    return this.getState();
+  }
+  assertTarget(bankId, scope, profileScope) {
+    const targets = this.callbacks.getTargets();
+    const matches = targets.profileScope === profileScope && (scope === "project" ? !!targets.projectBankId && targets.projectBankId === bankId && bankId !== targets.globalBankId : targets.globalBankId === bankId);
+    if (!matches) throw new Error("Profil oder Zielbank hat sich w\xE4hrend der Initialisierung ge\xE4ndert.");
+  }
+  async run(options, scope, profileScope) {
+    try {
+      if (scope === "global") {
+        this.state.phase = "Globales Grundwissen wird gespeichert";
+        const knowledge = await this.callbacks.getGlobalKnowledge?.();
+        if (!knowledge?.length || knowledge.some((item) => !item.trim())) {
+          throw new Error("Kein freigegebenes globales Grundwissen hinterlegt.");
+        }
+        this.state.totalFiles = knowledge.length;
+        this.state.analyzedFiles = 0;
+        await this.persist();
+        for (const summary of knowledge) {
+          while (this.paused && !this.cancelled) await new Promise((resolve) => setTimeout(resolve, 250));
+          if (this.cancelled) {
+            this.running = false;
+            await this.persist();
+            return;
+          }
+          const key = (0, import_node_crypto2.createHash)("sha256").update(JSON.stringify([profileScope, options.bankId, "global", summary])).digest("hex");
+          const known = this.storage.get(this.dedupKey) ?? {};
+          if (known[key]?.startsWith("pending:")) {
+            if (!await this.observeOperation(key, known, options.bankId, known[key].slice(8), scope, profileScope)) return;
+          }
+          if (known[key] === "submitted") {
+            this.state.analyzedFiles++;
+            continue;
+          }
+          if (known[key]) throw new Error("Ein fr\xFCherer globaler Speichervorgang ist unbest\xE4tigt.");
+          this.assertTarget(options.bankId, scope, profileScope);
+          const operationId = (0, import_node_crypto2.randomUUID)();
+          known[key] = `pending:${operationId}`;
+          await this.storage.update(this.dedupKey, known);
+          if (!await this.waitUntilReadyToWrite()) {
+            delete known[key];
+            await this.storage.update(this.dedupKey, known);
+            return;
+          }
+          this.assertTarget(options.bankId, scope, profileScope);
+          const retain = await this.callbacks.retain(options.bankId, summary, ["nexmemory", "global-foundation"], operationId, scope);
+          known[key] = retain.operationId ? `pending:${retain.operationId}` : retain.ok ? "submitted" : "unknown";
+          await this.storage.update(this.dedupKey, known);
+          if (retain.operationId) {
+            if (!await this.observeOperation(key, known, options.bankId, retain.operationId, scope, profileScope)) return;
+          } else if (!retain.ok) throw new Error(retain.error ?? "Globales Grundwissen konnte nicht gespeichert werden.");
+          this.state.savedMemories++;
+          this.state.recognizedInsights++;
+          this.state.analyzedFiles++;
+        }
+        this.running = false;
+        this.state.status = "completed";
+        this.state.phase = "Globales Grundwissen abgeschlossen";
+        this.state.progress = 100;
+        this.state.lastAnalysisAt = (/* @__PURE__ */ new Date()).toISOString();
+        this.state.lastUpdatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        await this.persist();
+        return;
+      }
+      const { files, complete, skipped } = await this.listRelevantFiles(options.intensity, options.excludePatterns);
+      this.state.errors.push(...skipped);
+      if (!files.length) throw new Error("Keine analysierbaren Projektdateien gefunden. Ausschlussmuster pr\xFCfen.");
+      if (options.reanalyzeUnchanged && !complete) throw new Error("Vollst\xE4ndige Analyse nicht m\xF6glich: Dateilimit erreicht oder gro\xDFe Dateien \xFCbersprungen.");
+      const gitFacts = options.gitHistory ? await this.summarizeGitHistory() : "";
+      this.state.totalFiles = files.length;
+      this.state.phase = "Projektdateien werden analysiert";
+      await this.persist();
+      for (let index = 0; index < files.length; index++) {
+        while (this.paused && !this.cancelled) await new Promise((resolve) => setTimeout(resolve, 250));
+        if (this.cancelled) break;
+        const file2 = files[index];
+        if (!file2) break;
+        this.state.currentFile = file2.relativePath;
+        this.state.analyzedFiles = index;
+        this.state.progress = files.length ? Math.round(index / files.length * 100) : 100;
+        this.state.phase = "Datei wird analysiert";
+        this.state.elapsedMs = Date.now() - this.startedAt;
+        await this.persist();
+        const analysis = this.summarizeFile(file2.absolutePath, file2.relativePath, options);
+        if (!analysis) continue;
+        const key = (0, import_node_crypto2.createHash)("sha256").update(JSON.stringify([profileScope, options.bankId, file2.relativePath, analysis.contentHash])).digest("hex");
+        const known = this.storage.get(this.dedupKey) ?? {};
+        if (known[key]?.startsWith("pending:")) {
+          if (!await this.observeOperation(key, known, options.bankId, known[key].slice(8), scope, profileScope)) return;
+        }
+        const marker = `nexmemory-fingerprint:${key}`;
+        if (known[key] === "submitted" || known[key] === "verified") {
+          if (options.verifyStorage && known[key] !== "verified" && !await this.verifyRecall(key, known, options.bankId, marker, scope, profileScope)) return;
+          if (options.reanalyzeUnchanged) {
+            await this.reanalyzeFile(options.model, analysis.facts, gitFacts, file2.relativePath);
+          }
+          this.state.analyzedFiles = index + 1;
+          this.state.progress = Math.round((index + 1) / files.length * 100);
+          await this.persist();
+          continue;
+        }
+        if (known[key]) throw new Error(`Ein fr\xFCherer Speichervorgang f\xFCr ${file2.relativePath} ist unbest\xE4tigt.`);
+        this.assertTarget(options.bankId, scope, profileScope);
+        if (options.considerExisting) {
+          const recall = await this.callbacks.recall(options.bankId, marker);
+          if (!recall.ok) throw new Error(recall.error ?? "Bestehendes Wissen konnte nicht gepr\xFCft werden.");
+          if (this.recallContainsMarker(recall.data, marker)) {
+            known[key] = "verified";
+            await this.storage.update(this.dedupKey, known);
+            if (options.reanalyzeUnchanged) await this.reanalyzeFile(options.model, analysis.facts, gitFacts, file2.relativePath);
+            this.state.analyzedFiles = index + 1;
+            this.state.progress = Math.round((index + 1) / files.length * 100);
+            await this.persist();
+            continue;
+          }
+        }
+        const insight = await this.callbacks.analyzeFile(options.model, [analysis.facts, gitFacts].filter(Boolean).join("\n"));
+        if (!insight.trim()) throw new Error(`Das Analysemodell lieferte kein Ergebnis f\xFCr ${file2.relativePath}.`);
+        const summary = `Project analysis file: ${file2.relativePath}
+${insight.trim()}
+${marker}`;
+        this.state.recognizedInsights++;
+        this.assertTarget(options.bankId, scope, profileScope);
+        const operationId = (0, import_node_crypto2.randomUUID)();
+        known[key] = `pending:${operationId}`;
+        await this.storage.update(this.dedupKey, known);
+        if (!await this.waitUntilReadyToWrite()) {
+          delete known[key];
+          await this.storage.update(this.dedupKey, known);
+          return;
+        }
+        this.assertTarget(options.bankId, scope, profileScope);
+        const retain = await this.callbacks.retain(
+          options.bankId,
+          summary,
+          ["nexmemory", "project-analysis", options.projectName],
+          operationId,
+          scope
+        );
+        known[key] = retain.operationId ? `pending:${retain.operationId}` : retain.ok ? "submitted" : "unknown";
+        await this.storage.update(this.dedupKey, known);
+        if (retain.operationId) {
+          if (!await this.observeOperation(key, known, options.bankId, retain.operationId, scope, profileScope)) return;
+        } else if (!retain.ok) {
+          throw new Error(`${file2.relativePath}: ${retain.error ?? "Speicherstatus unbest\xE4tigt"}`);
+        }
+        if (options.verifyStorage && !await this.verifyRecall(key, known, options.bankId, marker, scope, profileScope)) return;
+        this.state.savedMemories++;
+        this.state.changedFiles = this.state.savedMemories;
+        this.state.analyzedFiles = index + 1;
+        this.state.progress = files.length ? Math.round((index + 1) / files.length * 100) : 100;
+        this.state.elapsedMs = Date.now() - this.startedAt;
+        const averageMs = this.state.elapsedMs / Math.max(1, index + 1);
+        this.state.estimatedRemainingMs = Math.max(0, Math.round(averageMs * (files.length - index - 1)));
+        this.state.lastUpdatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        await this.persist();
+      }
+      if (this.cancelled) {
+        this.running = false;
+        await this.persist();
+        return;
+      }
+      this.running = false;
+      this.state.status = "completed";
+      this.state.phase = "Analyse abgeschlossen";
+      this.state.progress = 100;
+      this.state.lastAnalysisAt = (/* @__PURE__ */ new Date()).toISOString();
+      if (options.intensity === "deep" && complete) {
+        this.state.lastFullAnalysisAt = this.state.lastAnalysisAt;
+      }
+      this.state.lastUpdatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      this.state.elapsedMs = Date.now() - this.startedAt;
+      this.state.estimatedRemainingMs = 0;
+      await this.persist();
+    } catch (error62) {
+      this.running = false;
+      this.state.status = this.cancelled ? "interrupted" : "failed";
+      this.state.phase = this.cancelled ? "Analyse abgebrochen" : "Analyse fehlgeschlagen";
+      if (!this.cancelled) this.state.errors = [error62 instanceof Error ? error62.message : "Unbekannter Analysefehler"];
+      this.state.lastUpdatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      await this.persist();
+    }
+  }
+  async observeOperation(key, known, bankId, operationId, scope, profileScope) {
+    this.state.pendingOperations = 1;
+    this.state.phase = "Serververarbeitung wird \xFCberpr\xFCft";
+    await this.persist();
+    this.assertTarget(bankId, scope, profileScope);
+    const outcome = await this.callbacks.waitForOperation?.(bankId, operationId, this.abortController.signal) ?? "unknown";
+    if (outcome === "completed") {
+      this.assertTarget(bankId, scope, profileScope);
+      known[key] = "submitted";
+      await this.storage.update(this.dedupKey, known);
+      this.state.pendingOperations = 0;
+      if (!this.cancelled) return true;
+    }
+    if (outcome === "failed") throw new Error("Hindsight meldet eine fehlgeschlagene Speicheroperation.");
+    this.running = false;
+    this.state.status = "interrupted";
+    this.state.phase = this.cancelled ? "Analyse abgebrochen" : "Verarbeitung unbest\xE4tigt";
+    await this.persist();
+    return false;
+  }
+  async reanalyzeFile(model, facts, gitFacts, relativePath) {
+    const insight = await this.callbacks.analyzeFile(model, [facts, gitFacts].filter(Boolean).join("\n"));
+    if (!insight.trim()) throw new Error(`Das Analysemodell lieferte kein Ergebnis f\xFCr ${relativePath}.`);
+    this.state.recognizedInsights++;
+  }
+  async waitUntilReadyToWrite() {
+    while (this.paused && !this.cancelled) await new Promise((resolve) => setTimeout(resolve, 250));
+    if (!this.cancelled) return true;
+    this.running = false;
+    await this.persist();
+    return false;
+  }
+  async verifyRecall(key, known, bankId, marker, scope, profileScope) {
+    this.assertTarget(bankId, scope, profileScope);
+    this.state.phase = "Speicherung wird per Recall \xFCberpr\xFCft";
+    await this.persist();
+    const result = await this.callbacks.recall(bankId, marker);
+    this.assertTarget(bankId, scope, profileScope);
+    if (result.ok && this.recallContainsMarker(result.data, marker)) {
+      known[key] = "verified";
+      await this.storage.update(this.dedupKey, known);
+      return true;
+    }
+    this.running = false;
+    this.state.status = "interrupted";
+    this.state.phase = "Recall-Best\xE4tigung ausstehend; Speicherstatus unbest\xE4tigt";
+    if (!result.ok && result.error) this.state.errors.push(result.error);
+    await this.persist();
+    return false;
+  }
+  recallContainsMarker(data, marker) {
+    if (!data || typeof data !== "object" || !("results" in data) || !Array.isArray(data.results)) return false;
+    return data.results.some((item) => {
+      if (!item || typeof item !== "object") return false;
+      const record2 = item;
+      return [record2.text, record2.content].some(
+        (value) => typeof value === "string" && value.split(/\s+/).includes(marker)
+      );
+    });
+  }
+  async listRelevantFiles(intensity, excludePatterns) {
+    const limits = intensity === "quick" ? 40 : intensity === "deep" ? 1e4 : 120;
+    const workspaceFolder = vscode7.workspace.workspaceFolders?.[0];
+    if (!workspaceFolder) throw new Error("Kein Projektordner ge\xF6ffnet.");
+    const root = workspaceFolder.uri.fsPath;
+    const excluded = ["node_modules", ".git", "dist", "out", "coverage", ".venv", "bin", "obj"].map((name) => `**/${name}/**`);
+    for (const raw of excludePatterns) {
+      const pattern = raw.trim().replaceAll("\\", "/");
+      if (!pattern) continue;
+      if (pattern.startsWith("/") || pattern.startsWith("!") || /^[A-Za-z]:\//.test(pattern) || /[{},]/.test(pattern) || pattern.split("/").includes("..")) {
+        throw new Error(`Ung\xFCltiges Ausschlussmuster: ${raw}`);
+      }
+      excluded.push(pattern, `${pattern}/**`);
+      if (!pattern.includes("/")) excluded.push(`**/${pattern}`, `**/${pattern}/**`);
+    }
+    const include = new vscode7.RelativePattern(workspaceFolder, "**/*.{md,txt,json,yaml,yml,toml,ts,tsx,js,jsx,css,html,sql,py,php,cs,java,xml}");
+    const uris = await vscode7.workspace.findFiles(include, `{${excluded.join(",")}}`, 1e4);
+    const result = [];
+    const skipped = [];
+    for (const uri of uris) {
+      const relative2 = path4.relative(root, uri.fsPath);
+      if (!relative2 || path4.isAbsolute(relative2) || relative2 === ".." || relative2.startsWith(`..${path4.sep}`)) {
+        throw new Error("Eine Projektdatei liegt au\xDFerhalb des Projektordners.");
+      }
+      const stat = await vscode7.workspace.fs.stat(uri);
+      if ((stat.type & vscode7.FileType.SymbolicLink) !== 0 || (stat.type & vscode7.FileType.File) === 0) continue;
+      let componentPath = root;
+      let symbolicLink = false;
+      for (const component of relative2.split(path4.sep)) {
+        componentPath = path4.join(componentPath, component);
+        if (fs3.lstatSync(componentPath).isSymbolicLink()) {
+          symbolicLink = true;
+          break;
+        }
+      }
+      if (symbolicLink) continue;
+      if (stat.size > 1024 * 1024) {
+        skipped.push(`Datei wegen Gr\xF6\xDFe \xFCbersprungen: ${relative2}`);
+        continue;
+      }
+      result.push({ absolutePath: uri.fsPath, relativePath: relative2.replaceAll(path4.sep, "/") });
+      if (result.length >= limits) break;
+    }
+    return { files: result, complete: uris.length < 1e4 && result.length < limits && skipped.length === 0, skipped };
+  }
+  async summarizeGitHistory() {
+    const root = vscode7.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    if (!root) throw new Error("Kein Projektordner f\xFCr die Git-Analyse ge\xF6ffnet.");
+    try {
+      const { stdout } = await execFileAsync("git", ["-C", root, "rev-list", "--count", "HEAD"], { timeout: 1e4 });
+      const count = stdout.trim();
+      if (!/^\d+$/.test(count)) throw new Error("Ung\xFCltige Git-Antwort.");
+      return `Git commits: ${count}`;
+    } catch (error62) {
+      throw new Error(`Git-Historie konnte nicht analysiert werden: ${error62 instanceof Error ? error62.message : String(error62)}`);
+    }
+  }
+  summarizeFile(absolutePath, relativePath, options) {
+    let content;
+    try {
+      content = fs3.readFileSync(absolutePath, "utf8");
+    } catch (error62) {
+      throw new Error(`Datei ${relativePath} konnte nicht gelesen werden: ${error62 instanceof Error ? error62.message : String(error62)}`);
+    }
+    if (!content.trim()) return void 0;
+    const lines = content.split(/\r?\n/);
+    const count = (pattern) => lines.filter((line) => pattern.test(line)).length;
+    const facts = [
+      `File type: ${path4.extname(relativePath).toLowerCase()}`,
+      `Non-empty lines: ${lines.filter((line) => line.trim()).length}`,
+      options.architecture ? `Import statements: ${count(/^\s*(?:import|using|require|from)\b/)}` : "",
+      options.database ? `Database-related lines: ${count(/\b(?:select|insert|update|delete|create\s+table)\b/i)}` : "",
+      options.openTasks ? `Task markers: ${count(/\b(?:TODO|FIXME|@todo)\b/i)}` : ""
+    ].filter(Boolean).join("\n");
+    return { facts, contentHash: (0, import_node_crypto2.createHash)("sha256").update(content).digest("hex") };
+  }
+  async persist() {
+    await this.storage.update(this.stateKey, this.state);
+    this.callbacks.stateChanged?.(this.getState());
+  }
+};
+
 // src/core/ExtensionController.ts
 var ExtensionController = class {
   constructor(context) {
@@ -40617,6 +41232,44 @@ var ExtensionController = class {
     this.mcpProvider = new McpDefinitionProvider();
     this.activity = new ActivityLog(context);
     this.cache = new CacheService(context);
+    const initializationCallbacks = {
+      getTargets: () => this.initializationTargets(),
+      analyzeFile: async (model, facts) => {
+        const [selected] = await vscode8.lm.selectChatModels({ id: model });
+        if (!selected) throw new Error("Das ausgew\xE4hlte Analysemodell ist nicht verf\xFCgbar.");
+        const response = await selected.sendRequest([
+          vscode8.LanguageModelChatMessage.User(
+            `Describe only the supplied aggregate file statistics. Do not invent details. No source code is provided.
+${facts}`
+          )
+        ]);
+        let text = "";
+        for await (const part of response.text) {
+          text += part;
+          if (text.length > 12e3) throw new Error("Die Modellantwort ist zu lang.");
+        }
+        return text;
+      },
+      getGlobalKnowledge: async () => {
+        const approved = this.approvedGlobalKnowledge;
+        this.approvedGlobalKnowledge = [];
+        return approved;
+      },
+      stateChanged: (state) => this.settings?.updateInitializationState(state),
+      retain: (bankId, text, tags, operationId, scope) => this.retainInitialization(bankId, text, tags, operationId, scope),
+      recall: async (bankId, query) => {
+        const client = this.client();
+        if (!client) return { ok: false, error: "Kein aktives Hindsight-Profil." };
+        const result = await client.recall(bankId, query, "mid", 4096, this.configuration.get("timeout.recall", 6e4));
+        return { ok: result.ok, data: result.data, error: result.error };
+      },
+      waitForOperation: (bankId, operationId, signal) => this.waitForInitializationOperation(bankId, operationId, signal)
+    };
+    this.projectInitialization = new ProjectInitializationService(context, initializationCallbacks);
+    this.globalInitialization = new ProjectInitializationService(context, {
+      ...initializationCallbacks,
+      stateChanged: (state) => this.settings?.updateGlobalInitializationState(state)
+    }, "global");
     this.hookBridge = new HookBridge({
       sessionStart: () => this.prepareSessionContext(),
       userPromptSubmitted: (prompt) => this.preparePromptRecall(prompt),
@@ -40637,6 +41290,37 @@ var ExtensionController = class {
       loadMission: (bankId, mission) => this.loadMission(bankId, mission),
       saveMission: (bankId, mission, value) => this.saveMission(bankId, mission, value),
       getProjects: () => this.projects,
+      getVersion: () => {
+        const version2 = this.context.extension.packageJSON.version;
+        if (typeof version2 !== "string") throw new Error("Die Erweiterungsversion ist nicht verf\xFCgbar.");
+        return version2;
+      },
+      getInitializationState: () => this.projectInitialization.getState(),
+      getGlobalInitializationState: () => this.globalInitialization.getState(),
+      getInitializationDefaults: () => this.context.globalState.get("nexMemory.projectInitialization.defaults") ?? {},
+      getInitializationModels: async () => (await vscode8.lm.selectChatModels()).map((model) => ({ id: model.id, name: model.name })),
+      previewInitialization: async (options) => {
+        if (!vscode8.workspace.isTrusted) throw new Error("Die Projektanalyse erfordert einen vertrauensw\xFCrdigen Workspace.");
+        return this.projectInitialization.preview(
+          options.intensity === "quick" || options.intensity === "deep" ? options.intensity : "standard",
+          options.excludePatterns ?? []
+        );
+      },
+      checkInitializationGaps: () => this.checkInitializationGaps(),
+      startInitialization: (options) => this.startProjectInitialization(options),
+      startGlobalInitialization: (text) => this.startGlobalInitialization(text),
+      pauseInitialization: () => this.projectInitialization.pause(),
+      resumeInitialization: async () => {
+        const state = this.projectInitialization.getState();
+        if (state.status === "paused") {
+          this.projectInitialization.resume();
+        } else if (state.options) {
+          await this.startProjectInitialization(state.options);
+        } else {
+          throw new Error("Keine fortsetzbare Projektanalyse vorhanden.");
+        }
+      },
+      cancelInitialization: () => this.projectInitialization.cancel(),
       getActivity: () => this.activity.getAll(),
       getCacheState: () => this.getCacheState(),
       syncCache: (bankId) => this.syncCache(bankId),
@@ -40680,6 +41364,9 @@ var ExtensionController = class {
   pendingPollTimers = [];
   centralMcpServer;
   lmToolDisposables = [];
+  projectInitialization;
+  globalInitialization;
+  approvedGlobalKnowledge = [];
   centralToolStats = /* @__PURE__ */ new Map();
   async start() {
     await this.cache.load();
@@ -40717,10 +41404,198 @@ var ExtensionController = class {
     await this.context.globalState.update(this.profileKey, profiles);
     await this.context.globalState.update(this.activeProfileKey, activeId);
     await this.initialize();
+    this.startPendingRetainChecks();
   }
   activeProfile() {
     const id = this.context.globalState.get(this.activeProfileKey) ?? "default";
     return this.profiles.find((profile) => profile.id === id) ?? this.profiles[0];
+  }
+  initializationTargets() {
+    const profile = this.activeProfile();
+    return {
+      projectBankId: this.configuration.get("projectMemory.enabled", true) ? this.projects[0]?.bankId : void 0,
+      globalBankId: this.configuration.get("globalMemory.bankId", "global"),
+      profileScope: profile?.enabled && /^https?:\/\//i.test(profile.serverUrl) ? JSON.stringify([profile.id, profile.serverUrl, profile.apiBasePath]) : ""
+    };
+  }
+  async retainInitialization(bankId, text, tags, operationId, scope) {
+    const profile = this.activeProfile();
+    const initial = this.initializationTargets();
+    const targetMatches = () => {
+      const current = this.initializationTargets();
+      return !!initial.profileScope && current.profileScope === initial.profileScope && (scope === "project" ? current.projectBankId === bankId && bankId !== current.globalBankId : current.globalBankId === bankId);
+    };
+    if (!profile || !targetMatches()) return { ok: false, error: "Profil oder Zielbank ist ung\xFCltig." };
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const operation = {
+      operationId,
+      profileId: profile.id,
+      server: this.cache.normalizeServer(profile.serverUrl),
+      tenant: "default",
+      apiBasePath: profile.apiBasePath,
+      bankId,
+      contentHash: (0, import_node_crypto3.createHash)("sha256").update(text).digest("hex"),
+      status: "pending",
+      createdAt: now,
+      updatedAt: now
+    };
+    await this.cache.setPendingRetain(operation);
+    if (!targetMatches()) {
+      await this.cache.updatePendingRetain(operationId, { status: "cancelled", error: "Profil oder Zielbank ge\xE4ndert; nichts \xFCbertragen." });
+      return { ok: false, error: "Profil oder Zielbank hat sich vor der \xDCbertragung ge\xE4ndert." };
+    }
+    const client = this.client();
+    if (!client) {
+      await this.cache.updatePendingRetain(operationId, { status: "cancelled", error: "Kein aktives Hindsight-Profil." });
+      return { ok: false, error: "Kein aktives Hindsight-Profil." };
+    }
+    const asyncRetain = this.configuration.get("retain.asyncPreferred", true);
+    const result = await client.retain(bankId, text, tags, {
+      async: asyncRetain,
+      operationId,
+      timeoutMs: this.configuration.get("timeout.retain", 18e4)
+    });
+    const status = result.ok ? asyncRetain ? "submitted" : "completed" : "unknown";
+    if (result.operationId && result.operationId !== operationId) {
+      await this.cache.updatePendingRetain(operationId, { status: "unknown", error: "Server meldet eine abweichende Operation-ID." });
+      await this.cache.setPendingRetain({ ...operation, operationId: result.operationId, status, error: result.error });
+    } else {
+      await this.cache.updatePendingRetain(operationId, { status, error: result.error });
+    }
+    return { ok: result.ok, operationId: result.operationId, error: result.error };
+  }
+  async waitForInitializationOperation(bankId, operationId, signal) {
+    const profileScope = this.initializationTargets().profileScope;
+    const maxDuration = Math.max(0, this.configuration.get("retain.maxVerificationMs", 3e5));
+    const started = Date.now();
+    for (const delay of [5e3, 1e4, 15e3, 3e4, 6e4]) {
+      if (Date.now() - started + delay > maxDuration || signal.aborted) break;
+      const continued = await new Promise((resolve) => {
+        const abort = () => {
+          clearTimeout(timer);
+          resolve(false);
+        };
+        const timer = setTimeout(() => {
+          signal.removeEventListener("abort", abort);
+          resolve(true);
+        }, delay);
+        signal.addEventListener("abort", abort, { once: true });
+        if (signal.aborted) abort();
+      });
+      if (!continued || this.initializationTargets().profileScope !== profileScope) break;
+      const client = this.client();
+      if (!client) break;
+      const result = await client.getOperationStatus(bankId, operationId, this.configuration.get("timeout.status", 15e3));
+      if (result.ok && result.data && typeof result.data === "object" && "status" in result.data) {
+        const status = result.data.status;
+        if (status === "completed" || status === "failed" || status === "cancelled" || status === "pending" || status === "processing") {
+          await this.cache.updatePendingRetain(operationId, { status, lastCheckedAt: (/* @__PURE__ */ new Date()).toISOString() });
+          if (status === "completed") return "completed";
+          if (status === "failed" || status === "cancelled") return "failed";
+          continue;
+        }
+      }
+      await this.cache.updatePendingRetain(operationId, { status: "unknown", lastCheckedAt: (/* @__PURE__ */ new Date()).toISOString(), error: result.error });
+    }
+    return "unknown";
+  }
+  async startProjectInitialization(input2) {
+    if (!vscode8.workspace.isTrusted) throw new Error("Die Projektanalyse erfordert einen vertrauensw\xFCrdigen Workspace.");
+    if (["running", "paused"].includes(this.globalInitialization.getState().status)) throw new Error("Eine globale Initialisierung l\xE4uft bereits.");
+    if (["running", "paused"].includes(this.projectInitialization.getState().status)) throw new Error("Eine Projektanalyse l\xE4uft bereits.");
+    const project = this.projects[0];
+    if (!project?.bankId) throw new Error("Keine Projektspeicherbank zugeordnet.");
+    if (!input2.model?.trim()) throw new Error("Bitte ein verf\xFCgbares Analysemodell ausw\xE4hlen.");
+    if (input2.bankId && input2.bankId !== project.bankId) throw new Error("Die Zielbank entspricht nicht der aktuellen Projektbank.");
+    if (input2.globalKnowledge || input2.categories?.length) {
+      throw new Error("Eine gew\xE4hlte Analyseoption ist noch nicht verf\xFCgbar.");
+    }
+    const options = {
+      projectName: project.name,
+      bankId: project.bankId,
+      model: input2.model,
+      intensity: input2.intensity === "quick" || input2.intensity === "deep" ? input2.intensity : "standard",
+      categories: [],
+      excludePatterns: input2.excludePatterns ?? [],
+      considerExisting: input2.considerExisting === true,
+      avoidDuplicates: true,
+      architecture: input2.architecture === true,
+      database: input2.database === true,
+      gitHistory: input2.gitHistory === true,
+      openTasks: input2.openTasks === true,
+      globalKnowledge: false,
+      verifyStorage: input2.verifyStorage === true,
+      savePersonalDefault: input2.savePersonalDefault === true,
+      reanalyzeUnchanged: input2.reanalyzeUnchanged === true
+    };
+    const result = await this.projectInitialization.start(options);
+    if (options.savePersonalDefault && result.status === "running") {
+      const { projectName: _projectName, bankId: _bankId, ...defaults } = options;
+      await this.context.globalState.update("nexMemory.projectInitialization.defaults", defaults);
+    }
+    return result;
+  }
+  async startGlobalInitialization(text) {
+    if (!this.configuration.get("globalMemory.enabled", true)) throw new Error("Das globale Ged\xE4chtnis ist deaktiviert.");
+    if (["running", "paused"].includes(this.projectInitialization.getState().status)) throw new Error("Eine Projektanalyse l\xE4uft bereits.");
+    if (["running", "paused"].includes(this.globalInitialization.getState().status)) throw new Error("Eine globale Initialisierung l\xE4uft bereits.");
+    if (!text.trim()) throw new Error("Kein freigegebenes globales Grundwissen eingegeben.");
+    const bankId = this.initializationTargets().globalBankId;
+    const choice = await vscode8.window.showWarningMessage(
+      `Freigegebenes globales Grundwissen in die Speicherbank "${bankId}" \xFCbertragen?`,
+      { modal: true },
+      "\xDCbertragen"
+    );
+    if (choice !== "\xDCbertragen") return;
+    if (["running", "paused"].includes(this.projectInitialization.getState().status) || ["running", "paused"].includes(this.globalInitialization.getState().status)) {
+      throw new Error("Eine Initialisierung l\xE4uft bereits.");
+    }
+    this.approvedGlobalKnowledge = [text.trim()];
+    const result = await this.globalInitialization.start({
+      projectName: "Globales Grundwissen",
+      bankId,
+      model: "",
+      intensity: "quick",
+      categories: [],
+      excludePatterns: [],
+      considerExisting: false,
+      avoidDuplicates: true,
+      architecture: false,
+      database: false,
+      gitHistory: false,
+      openTasks: false,
+      globalKnowledge: true,
+      verifyStorage: false,
+      savePersonalDefault: false
+    }, "global");
+    if (result.status === "failed") {
+      this.approvedGlobalKnowledge = [];
+      throw new Error(result.errors.join(" ") || "Globales Grundwissen konnte nicht initialisiert werden.");
+    }
+  }
+  async checkInitializationGaps() {
+    const targets = this.initializationTargets();
+    const bankId = targets.projectBankId;
+    if (!targets.profileScope || !bankId || bankId === targets.globalBankId) throw new Error("Keine g\xFCltige Projektbank oder Serververbindung konfiguriert.");
+    const client = this.client();
+    if (!client) throw new Error("Kein aktives Hindsight-Profil.");
+    const counts = [];
+    for (const [label, query] of [["Architektur", "project architecture"], ["Datenbank", "project database"], ["Aufgaben", "project open tasks"]]) {
+      const current = this.initializationTargets();
+      if (current.profileScope !== targets.profileScope || current.projectBankId !== bankId || bankId === current.globalBankId) {
+        throw new Error("Profil oder Projektbank hat sich w\xE4hrend der Pr\xFCfung ge\xE4ndert.");
+      }
+      const result = await client.recall(bankId, query, "low", 512, this.configuration.get("timeout.recall", 6e4));
+      const after = this.initializationTargets();
+      if (after.profileScope !== targets.profileScope || after.projectBankId !== bankId || bankId === after.globalBankId) {
+        throw new Error("Profil oder Projektbank hat sich w\xE4hrend der Pr\xFCfung ge\xE4ndert.");
+      }
+      if (!result.ok || !result.data || typeof result.data !== "object" || !("results" in result.data) || !Array.isArray(result.data.results)) {
+        throw new Error(result.error ?? "Die Wissenspr\xFCfung lieferte keine auswertbare Antwort.");
+      }
+      counts.push(`${label}: ${result.data.results.length}`);
+    }
+    return `${counts.join(" \xB7 ")} Treffer. Fehlende Treffer beweisen keine Wissensl\xFCcke.`;
   }
   async testProfile(profile, apiKey) {
     const saved = this.profiles.find((item) => item.id === profile.id);
@@ -40781,7 +41656,7 @@ var ExtensionController = class {
     if (!profile) throw new Error("Kein aktives Verbindungsprofil");
     const globalId = this.configuration.get("globalMemory.bankId", "global");
     if (bankId === globalId && this.configuration.get("globalMemory.protected", true)) {
-      const confirmed = await vscode7.window.showWarningMessage(
+      const confirmed = await vscode8.window.showWarningMessage(
         `Sie \xE4ndern die Konfiguration der globalen Speicherbank ${globalId}. Diese \xC4nderung betrifft alle angebundenen Projekte.`,
         { modal: true },
         "Globale Konfiguration \xE4ndern"
@@ -40896,20 +41771,22 @@ var ExtensionController = class {
     if (!profile) return;
     const operationId = result.operationId;
     if (!operationId) return;
-    const contentHash = (0, import_node_crypto2.createHash)("sha256").update(text).digest("hex");
-    await this.cache.setPendingRetain({
+    const contentHash = (0, import_node_crypto3.createHash)("sha256").update(text).digest("hex");
+    const operation = {
       operationId,
       profileId: profile.id,
-      server: profile.serverUrl,
+      server: this.cache.normalizeServer(profile.serverUrl),
       tenant: "default",
+      apiBasePath: profile.apiBasePath,
       bankId,
       contentHash,
-      documentId: `nexmemory-${operationId}`,
       status: result.ok ? "submitted" : "unknown",
       createdAt: (/* @__PURE__ */ new Date()).toISOString(),
       updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
       error: result.error
-    });
+    };
+    await this.cache.setPendingRetain(operation);
+    if (this.configuration.get("retain.verifyAfterTimeout", true)) this.pollPendingRetain(operation);
     this.activity.add({
       timestamp: (/* @__PURE__ */ new Date()).toISOString(),
       event: result.ok ? "retain-accepted" : "retain-timeout-unknown",
@@ -40935,28 +41812,34 @@ var ExtensionController = class {
     }
   }
   pollPendingRetain(operation) {
-    const delays = [5e3, 15e3, 3e4, 6e4, 12e4];
-    let elapsed = 0;
+    const delays = [5e3, 1e4, 15e3, 3e4, 6e4];
     const next = (index) => {
       if (index >= delays.length) return;
-      elapsed += delays[index] ?? 0;
       const timer = setTimeout(() => {
-        void this.checkPendingRetain(operation, elapsed).then(() => next(index + 1));
+        void this.checkPendingRetain(operation).then((keepChecking) => {
+          if (keepChecking) next(index + 1);
+        }).catch((error62) => this.logger.error(`Retain-Status konnte nicht gepr\xFCft werden: ${error62 instanceof Error ? error62.message : String(error62)}`));
       }, delays[index]);
       this.pendingPollTimers.push(timer);
     };
     next(0);
   }
-  async checkPendingRetain(operation, elapsed) {
+  async checkPendingRetain(operation) {
     const profile = this.activeProfile();
-    if (!profile) return;
-    if (elapsed > this.configuration.get("retain.maxVerificationMs", 3e5)) return;
+    if (!profile || profile.id !== operation.profileId || this.cache.normalizeServer(profile.serverUrl) !== this.cache.normalizeServer(operation.server)) return false;
+    if (!operation.apiBasePath || profile.apiBasePath !== operation.apiBasePath) {
+      this.logger.warn("Retain-Status bleibt unbest\xE4tigt: API-Basispfad fehlt oder hat sich ge\xE4ndert.");
+      return false;
+    }
+    if (Date.now() - new Date(operation.createdAt).getTime() > this.configuration.get("retain.maxVerificationMs", 3e5)) return false;
     const client = this.client();
-    if (!client) return;
-    const result = await client.getOperationStatus(operation.bankId, operation.operationId);
+    if (!client) return false;
+    const result = await client.getOperationStatus(operation.bankId, operation.operationId, this.configuration.get("timeout.status", 15e3));
+    const active = this.activeProfile();
+    if (!active || active.id !== operation.profileId || this.cache.normalizeServer(active.serverUrl) !== this.cache.normalizeServer(operation.server) || active.apiBasePath !== operation.apiBasePath) return false;
     if (!result.ok || !result.data) {
       await this.cache.updatePendingRetain(operation.operationId, { status: "unknown", lastCheckedAt: (/* @__PURE__ */ new Date()).toISOString(), error: result.error });
-      return;
+      return true;
     }
     const data = result.data;
     const knownStatuses = ["pending", "processing", "completed", "failed", "cancelled", "not_found"];
@@ -40966,13 +41849,14 @@ var ExtensionController = class {
       lastCheckedAt: (/* @__PURE__ */ new Date()).toISOString(),
       error: status === "failed" ? "Hindsight processing failed" : void 0
     });
+    return !["completed", "failed", "cancelled"].includes(status);
   }
   startCacheSyncTimer() {
     if (this.syncTimer) clearInterval(this.syncTimer);
     if (!this.configuration.get("cache.backgroundSync", true)) return;
     const seconds = this.configuration.get("cache.backgroundIntervalSeconds", 300);
     this.syncTimer = setInterval(() => {
-      if (vscode7.workspace.workspaceFolders?.length) void this.syncCache();
+      if (vscode8.workspace.workspaceFolders?.length) void this.syncCache();
     }, Math.max(30, seconds) * 1e3);
   }
   getConfigBackups(bankId) {
@@ -41043,16 +41927,16 @@ var ExtensionController = class {
     });
   }
   registerLanguageModelTools() {
-    if (!vscode7.lm || typeof vscode7.lm.registerTool !== "function") return;
+    if (!vscode8.lm || typeof vscode8.lm.registerTool !== "function") return;
     for (const tool of this.lmToolDisposables) tool.dispose();
     this.lmToolDisposables.length = 0;
     const register = (name, description, invoke, prepare) => {
       if (!this.configuration.get(`mcp.tools.${name}`, true)) return;
-      const disposable = vscode7.lm.registerTool(name, {
+      const disposable = vscode8.lm.registerTool(name, {
         invoke: async (options) => {
           const data = await invoke(options.input);
-          return new vscode7.LanguageModelToolResult([
-            new vscode7.LanguageModelTextPart(typeof data === "string" ? data : JSON.stringify(data))
+          return new vscode8.LanguageModelToolResult([
+            new vscode8.LanguageModelTextPart(typeof data === "string" ? data : JSON.stringify(data))
           ]);
         },
         prepareInvocation: prepare ? (options) => prepare(options.input) : void 0
@@ -41231,7 +42115,7 @@ var ExtensionController = class {
       const centralUrl = await this.centralMcpServer.start();
       this.mcpProvider.setState(this.profiles, this.projects, void 0, this.activeProfile()?.id, this.configuration.get("globalMemory.bankId", "global"), "central", centralUrl);
       this.mcpRegistration?.dispose();
-      this.mcpRegistration = vscode7.lm.registerMcpServerDefinitionProvider("nexMemory.mcp", this.mcpProvider);
+      this.mcpRegistration = vscode8.lm.registerMcpServerDefinitionProvider("nexMemory.mcp", this.mcpProvider);
       this.disposables.push(this.mcpRegistration);
       return;
     }
@@ -41245,7 +42129,7 @@ var ExtensionController = class {
     }
     this.mcpProvider.setState(this.profiles, this.projects, secretHeaders, this.activeProfile()?.id, this.configuration.get("globalMemory.bankId", "global"), "separate");
     this.mcpRegistration?.dispose();
-    this.mcpRegistration = vscode7.lm.registerMcpServerDefinitionProvider("nexMemory.mcp", this.mcpProvider);
+    this.mcpRegistration = vscode8.lm.registerMcpServerDefinitionProvider("nexMemory.mcp", this.mcpProvider);
     this.disposables.push(this.mcpRegistration);
   }
   async initialize() {
@@ -41265,12 +42149,12 @@ var ExtensionController = class {
     }
   }
   async initializeOnce() {
-    if (this.configuration.get("security.requireWorkspaceTrust", true) && !vscode7.workspace.isTrusted) {
+    if (this.configuration.get("security.requireWorkspaceTrust", true) && !vscode8.workspace.isTrusted) {
       this.statusBar.setState("Workspace nicht vertraut", "warning");
       this.logger.warn("Automatische Initialisierung wegen Workspace Trust gesperrt");
       return;
     }
-    if (!vscode7.workspace.workspaceFolders?.length) {
+    if (!vscode8.workspace.workspaceFolders?.length) {
       this.statusBar.setState("Kein Workspace", "circle-slash");
       await this.registerGlobalMemory();
       return;
@@ -41330,7 +42214,7 @@ var ExtensionController = class {
       const preview = await client.findBank(bankId);
       if (preview.ok) {
         if (!project.bankId) {
-          const choice = await vscode7.window.showWarningMessage(
+          const choice = await vscode8.window.showWarningMessage(
             `Die Speicherbank "${bankId}" existiert bereits. Soll sie dem Projekt "${project.name}" zugeordnet werden?`,
             { modal: true },
             "Zuordnen"
@@ -41368,9 +42252,9 @@ var ExtensionController = class {
   watchGit() {
     for (const watcher of this.gitWatchers) watcher.dispose();
     this.gitWatchers = [];
-    for (const folder of vscode7.workspace.workspaceFolders ?? []) {
+    for (const folder of vscode8.workspace.workspaceFolders ?? []) {
       for (const pattern of [".git", ".git/HEAD", ".git/config"]) {
-        const watcher = vscode7.workspace.createFileSystemWatcher(new vscode7.RelativePattern(folder, pattern));
+        const watcher = vscode8.workspace.createFileSystemWatcher(new vscode8.RelativePattern(folder, pattern));
         const changed = () => {
           if (this.gitTimer) clearTimeout(this.gitTimer);
           this.gitTimer = setTimeout(() => {
@@ -41384,7 +42268,7 @@ var ExtensionController = class {
   async setApiKey() {
     const profile = this.activeProfile();
     if (!profile) return;
-    const value = await vscode7.window.showInputBox({ title: "NexMemory API-Key", prompt: `API-Key f\xFCr ${profile.name}`, password: true, ignoreFocusOut: true });
+    const value = await vscode8.window.showInputBox({ title: "NexMemory API-Key", prompt: `API-Key f\xFCr ${profile.name}`, password: true, ignoreFocusOut: true });
     if (value) await this.secrets.set(profile.id, value);
   }
   async removeApiKey() {
@@ -41394,74 +42278,74 @@ var ExtensionController = class {
   async testConnection() {
     const client = this.client();
     if (!client) {
-      vscode7.window.showErrorMessage("Kein Hindsight-Verbindungsprofil konfiguriert.");
+      vscode8.window.showErrorMessage("Kein Hindsight-Verbindungsprofil konfiguriert.");
       return;
     }
     const result = await client.test();
     if (result.ok) {
       this.statusBar.setState("Verbunden", "check");
-      vscode7.window.showInformationMessage("Die Hindsight-Verbindung wurde erfolgreich gepr\xFCft.");
+      vscode8.window.showInformationMessage("Die Hindsight-Verbindung wurde erfolgreich gepr\xFCft.");
     } else {
       this.statusBar.setState("Offline", "warning");
-      vscode7.window.showErrorMessage(`Hindsight-Verbindung fehlgeschlagen: ${result.error ?? "Unbekannter Fehler"}`);
+      vscode8.window.showErrorMessage(`Hindsight-Verbindung fehlgeschlagen: ${result.error ?? "Unbekannter Fehler"}`);
     }
   }
   async retainMemory() {
-    const text = await vscode7.window.showInputBox({ title: "Erinnerung speichern", prompt: "Kurze, relevante Information", ignoreFocusOut: true });
+    const text = await vscode8.window.showInputBox({ title: "Erinnerung speichern", prompt: "Kurze, relevante Information", ignoreFocusOut: true });
     if (!text) return;
     const targets = this.projects.map((p) => p.bankId).filter((id) => Boolean(id));
     const globalId = this.configuration.get("globalMemory.bankId", "global");
-    const target = await vscode7.window.showQuickPick([.../* @__PURE__ */ new Set([globalId, ...targets])], { placeHolder: "Zielspeicherbank ausw\xE4hlen" });
+    const target = await vscode8.window.showQuickPick([.../* @__PURE__ */ new Set([globalId, ...targets])], { placeHolder: "Zielspeicherbank ausw\xE4hlen" });
     if (!target) return;
     const result = await this.client()?.retain(target, text, void 0, {
       async: this.configuration.get("retain.asyncPreferred", true),
       timeoutMs: this.configuration.get("timeout.retain", 18e4)
     });
     if (result) await this.recordPendingRetain(target, text, result);
-    if (result?.ok) vscode7.window.showInformationMessage("Erinnerung gespeichert.");
-    else vscode7.window.showErrorMessage(`Erinnerung konnte nicht gespeichert werden: ${result?.error ?? "Keine Verbindung"}`);
+    if (result?.ok) vscode8.window.showInformationMessage("Erinnerung gespeichert.");
+    else vscode8.window.showErrorMessage(`Erinnerung konnte nicht gespeichert werden: ${result?.error ?? "Keine Verbindung"}`);
   }
   async recallMemory() {
-    const query = await vscode7.window.showInputBox({ title: "Ged\xE4chtnis durchsuchen", prompt: "Suchtext eingeben", ignoreFocusOut: true });
+    const query = await vscode8.window.showInputBox({ title: "Ged\xE4chtnis durchsuchen", prompt: "Suchtext eingeben", ignoreFocusOut: true });
     if (!query) return;
     const targets = this.projects.map((p) => p.bankId).filter((id) => Boolean(id));
     const globalId = this.configuration.get("globalMemory.bankId", "global");
-    const target = await vscode7.window.showQuickPick([.../* @__PURE__ */ new Set([globalId, ...targets])], { placeHolder: "Speicherbank ausw\xE4hlen" });
+    const target = await vscode8.window.showQuickPick([.../* @__PURE__ */ new Set([globalId, ...targets])], { placeHolder: "Speicherbank ausw\xE4hlen" });
     if (!target) return;
     const budget = normalizeRecallBudget(this.configuration.get("recall.budget", "mid"));
     const maxTokens = this.configuration.get("recall.maxTokens", 4096);
     const result = await this.client()?.recall(target, query, budget, maxTokens, this.configuration.get("timeout.recall", 6e4));
     if (!result?.ok) {
-      vscode7.window.showErrorMessage(`Suche fehlgeschlagen: ${result?.error ?? "Keine Verbindung"}`);
+      vscode8.window.showErrorMessage(`Suche fehlgeschlagen: ${result?.error ?? "Keine Verbindung"}`);
       return;
     }
     const text = JSON.stringify(result.data, null, 2);
-    const document = await vscode7.workspace.openTextDocument({ language: "json", content: text });
-    await vscode7.window.showTextDocument(document);
+    const document = await vscode8.workspace.openTextDocument({ language: "json", content: text });
+    await vscode8.window.showTextDocument(document);
   }
   async reflect() {
-    const query = await vscode7.window.showInputBox({ title: "Reflect ausf\xFChren", prompt: "Frage oder Thema eingeben", ignoreFocusOut: true });
+    const query = await vscode8.window.showInputBox({ title: "Reflect ausf\xFChren", prompt: "Frage oder Thema eingeben", ignoreFocusOut: true });
     if (!query) return;
     const bankId = this.projects[0]?.bankId ?? this.configuration.get("globalMemory.bankId", "global");
     const budget = normalizeRecallBudget(this.configuration.get("recall.budget", "mid"));
     const maxTokens = this.configuration.get("recall.maxTokens", 4096);
     const result = await this.client()?.reflect(bankId, query, budget, maxTokens, this.configuration.get("timeout.reflect", 3e5));
     if (!result?.ok) {
-      vscode7.window.showErrorMessage(`Reflect fehlgeschlagen: ${result?.error ?? "Keine Verbindung"}`);
+      vscode8.window.showErrorMessage(`Reflect fehlgeschlagen: ${result?.error ?? "Keine Verbindung"}`);
       return;
     }
-    const document = await vscode7.workspace.openTextDocument({ language: "json", content: JSON.stringify(result.data, null, 2) });
-    await vscode7.window.showTextDocument(document);
+    const document = await vscode8.workspace.openTextDocument({ language: "json", content: JSON.stringify(result.data, null, 2) });
+    await vscode8.window.showTextDocument(document);
   }
   async selectBank() {
     const client = this.client();
     if (!client) return;
     const result = await client.listBanks();
     if (!result.ok || !result.data?.length) {
-      vscode7.window.showWarningMessage("Keine Speicherbanken verf\xFCgbar.");
+      vscode8.window.showWarningMessage("Keine Speicherbanken verf\xFCgbar.");
       return;
     }
-    const selected = await vscode7.window.showQuickPick(result.data.map((bank) => bank.bank_id), { placeHolder: "Speicherbank ausw\xE4hlen" });
+    const selected = await vscode8.window.showQuickPick(result.data.map((bank) => bank.bank_id), { placeHolder: "Speicherbank ausw\xE4hlen" });
     if (!selected || !this.projects[0]) return;
     this.projects[0].bankId = selected;
     this.projects[0].status = "active";
@@ -41469,11 +42353,11 @@ var ExtensionController = class {
     this.mcpProvider.setState(this.profiles, this.projects, void 0, this.activeProfile()?.id, this.configuration.get("globalMemory.bankId", "global"));
   }
   async createBank() {
-    const name = await vscode7.window.showInputBox({ title: "Speicherbank erstellen", prompt: "Speicherbank-ID", validateInput: (value) => /^[a-zA-Z0-9_.-]+$/.test(value) ? void 0 : "Nur Buchstaben, Zahlen, Punkt, Unterstrich und Bindestrich" });
+    const name = await vscode8.window.showInputBox({ title: "Speicherbank erstellen", prompt: "Speicherbank-ID", validateInput: (value) => /^[a-zA-Z0-9_.-]+$/.test(value) ? void 0 : "Nur Buchstaben, Zahlen, Punkt, Unterstrich und Bindestrich" });
     if (!name) return;
     const result = await this.client()?.createBank(name);
-    if (result?.ok) vscode7.window.showInformationMessage(`Speicherbank "${name}" erstellt.`);
-    else vscode7.window.showErrorMessage(`Speicherbank konnte nicht erstellt werden: ${result?.error ?? "Keine Verbindung"}`);
+    if (result?.ok) vscode8.window.showInformationMessage(`Speicherbank "${name}" erstellt.`);
+    else vscode8.window.showErrorMessage(`Speicherbank konnte nicht erstellt werden: ${result?.error ?? "Keine Verbindung"}`);
   }
   async removeProjectMapping() {
     if (!this.projects[0]) return;
@@ -41483,12 +42367,12 @@ var ExtensionController = class {
     this.mcpProvider.setState(this.profiles, this.projects, void 0, this.activeProfile()?.id, this.configuration.get("globalMemory.bankId", "global"));
   }
   async resetSettings() {
-    const confirm = await vscode7.window.showWarningMessage("Sollen alle NexMemory-Einstellungen zur\xFCckgesetzt werden?", { modal: true }, "Zur\xFCcksetzen");
+    const confirm = await vscode8.window.showWarningMessage("Sollen alle NexMemory-Einstellungen zur\xFCckgesetzt werden?", { modal: true }, "Zur\xFCcksetzen");
     if (confirm === "Zur\xFCcksetzen") {
       await this.configuration.reset();
       await this.context.workspaceState.update(this.projectKey, void 0);
       await this.context.workspaceState.update(this.profileKey, void 0);
-      vscode7.window.showInformationMessage("NexMemory-Einstellungen wurden zur\xFCckgesetzt.");
+      vscode8.window.showInformationMessage("NexMemory-Einstellungen wurden zur\xFCckgesetzt.");
     }
   }
   openLog() {
@@ -41498,7 +42382,7 @@ var ExtensionController = class {
     this.settings.open(section);
   }
   async showStatusMenu() {
-    const choice = await vscode7.window.showQuickPick([
+    const choice = await vscode8.window.showQuickPick([
       "Einstellungen \xF6ffnen",
       "Verbindung testen",
       "Speicherbank wechseln",
@@ -41520,13 +42404,13 @@ var ExtensionController = class {
       "Agent-Hooks installieren": "nexMemory.installHooks",
       "Diagnose \xF6ffnen": "nexMemory.runDiagnostics"
     };
-    if (choice) await vscode7.commands.executeCommand(commands4[choice]);
+    if (choice) await vscode8.commands.executeCommand(commands4[choice]);
   }
   async checkAgentIntegration() {
     this.logger.channel.show();
     const profile = this.activeProfile();
     const hookStatus = this.hookInstaller.status();
-    this.logger.info(`NexMemory-Integration: Umgebung ${vscode7.env.remoteName ?? "Lokal"}; Workspace Trust ${vscode7.workspace.isTrusted}`);
+    this.logger.info(`NexMemory-Integration: Umgebung ${vscode8.env.remoteName ?? "Lokal"}; Workspace Trust ${vscode8.workspace.isTrusted}`);
     if (!profile) {
       this.logger.error("Agentenintegration: Kein aktives Verbindungsprofil");
       return;
@@ -41569,7 +42453,7 @@ var ExtensionController = class {
   async diagnose() {
     this.logger.channel.show();
     const client = this.client();
-    this.logger.info(`Umgebung: ${vscode7.env.remoteName ?? "Lokal"}; Workspace Trust: ${vscode7.workspace.isTrusted}`);
+    this.logger.info(`Umgebung: ${vscode8.env.remoteName ?? "Lokal"}; Workspace Trust: ${vscode8.workspace.isTrusted}`);
     this.logger.info(`Agent-Hooks: ${this.hookInstaller.status().installed ? "installiert" : "nicht installiert"}; ${this.hookInstaller.status().configPath}`);
     this.logger.info("Unterst\xFCtzte Hook-Kontext\xFCbergabe: sessionStart und Pre/Post-Tool (je nach gew\xE4hltem Harness). UserPromptSubmit hat in Copilot-Command-Hooks keine Kontextausgabe.");
     this.logger.info(`Aktivit\xE4tsdaten: ${this.activity.getAll().length} Eintr\xE4ge`);
@@ -41602,7 +42486,7 @@ var ExtensionController = class {
       this.configuration.get("agentInstructions.text", HookInstaller.defaultInstruction)
     );
     this.activity.add({ timestamp: (/* @__PURE__ */ new Date()).toISOString(), event: "hook-install", bankId: "", operation: "tool", success: true });
-    vscode7.window.showInformationMessage(`NexMemory Agent-Hooks installiert: ${result.configPath}`);
+    vscode8.window.showInformationMessage(`NexMemory Agent-Hooks installiert: ${result.configPath}`);
   }
   getAgentInstruction() {
     const saved = this.configuration.get("agentInstructions.text", "");
@@ -41622,7 +42506,7 @@ var ExtensionController = class {
   async removeHooks() {
     this.hookInstaller.remove();
     this.activity.add({ timestamp: (/* @__PURE__ */ new Date()).toISOString(), event: "hook-remove", bankId: "", operation: "tool", success: true });
-    vscode7.window.showInformationMessage("NexMemory Agent-Hooks entfernt.");
+    vscode8.window.showInformationMessage("NexMemory Agent-Hooks entfernt.");
   }
   getActivity() {
     return this.activity.getAll();
@@ -41820,7 +42704,7 @@ ${this.truncateForTokens(project.text, this.configuration.get("automation.contex
 var controller;
 async function activate(context) {
   controller = new ExtensionController(context);
-  const register = (id, callback) => context.subscriptions.push(vscode8.commands.registerCommand(id, callback));
+  const register = (id, callback) => context.subscriptions.push(vscode9.commands.registerCommand(id, callback));
   register("nexMemory.openSettings", () => controller?.openSettings());
   register("nexMemory.statusMenu", () => controller?.showStatusMenu());
   register("nexMemory.openOverview", () => controller?.openSettings());
@@ -41846,14 +42730,14 @@ async function activate(context) {
   register("nexMemory.removeHooks", () => controller?.removeHooks());
   register("nexMemory.clearActivity", () => controller?.clearActivity());
   register("nexMemory.checkAgentIntegration", () => controller?.checkAgentIntegration());
-  context.subscriptions.push(vscode8.workspace.onDidChangeWorkspaceFolders(() => {
+  context.subscriptions.push(vscode9.workspace.onDidChangeWorkspaceFolders(() => {
     controller?.watchGit();
     void controller?.initialize();
   }));
-  context.subscriptions.push(vscode8.workspace.onDidGrantWorkspaceTrust(() => {
+  context.subscriptions.push(vscode9.workspace.onDidGrantWorkspaceTrust(() => {
     void controller?.initialize();
   }));
-  context.subscriptions.push(vscode8.workspace.onDidChangeConfiguration(() => controller?.initialize()));
+  context.subscriptions.push(vscode9.workspace.onDidChangeConfiguration(() => controller?.initialize()));
   await controller.start();
 }
 function deactivate() {

@@ -27,6 +27,7 @@ export interface PendingRetainOperation {
   profileId: string;
   server: string;
   tenant: string;
+  apiBasePath?: string;
   bankId: string;
   contentHash: string;
   documentId?: string;
@@ -50,6 +51,8 @@ export class CacheService {
   private readonly root: string;
   private readonly filePath: string;
   private inFlight = new Map<string, Promise<unknown>>();
+  private loading?: Promise<void>;
+  private persistence: Promise<void> = Promise.resolve();
 
   constructor(private readonly context: vscode.ExtensionContext) {
     this.root = context.globalStorageUri?.fsPath
@@ -63,6 +66,16 @@ export class CacheService {
   }
 
   async load(): Promise<void> {
+    if (this.file) return;
+    if (!this.loading) this.loading = this.loadFromDisk();
+    try {
+      await this.loading;
+    } finally {
+      this.loading = undefined;
+    }
+  }
+
+  private async loadFromDisk(): Promise<void> {
     if (!this.file && this.filePath) {
       try {
         const raw = await fs.promises.readFile(this.filePath, 'utf8');
@@ -78,10 +91,14 @@ export class CacheService {
             lastSyncAt: typeof parsed.lastSyncAt === 'string' ? parsed.lastSyncAt : undefined
           };
         } else {
-          this.file = { schema: 1, entries: {}, drafts: {}, pendingRetains: {} };
+          throw new Error('Ungültiges Cache-Format.');
         }
-      } catch {
-        this.file = { schema: 1, entries: {}, drafts: {}, pendingRetains: {} };
+      } catch (error) {
+        if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
+          this.file = { schema: 1, entries: {}, drafts: {}, pendingRetains: {} };
+        } else {
+          throw new Error(`NexMemory-Cache konnte nicht geladen werden: ${error instanceof Error ? error.message : String(error)}`);
+        }
       }
     }
     if (!this.file) this.file = { schema: 1, entries: {}, drafts: {}, pendingRetains: {} };
@@ -151,7 +168,7 @@ export class CacheService {
     await this.load();
     return Object.values(this.file!.pendingRetains ?? {}).filter(operation =>
       (!profileId || operation.profileId === profileId)
-      && (!server || operation.server === this.normalizeServer(server))
+      && (!server || this.normalizeServer(operation.server) === this.normalizeServer(server))
       && (!bankId || operation.bankId === bankId)
     );
   }
@@ -204,7 +221,8 @@ export class CacheService {
       missionCount: entries.filter(entry => entry.type === 'missions').length,
       directiveCount: entries.filter(entry => entry.type === 'directives').length,
       draftCount: Object.keys(this.file?.drafts ?? {}).length,
-      pendingRetainCount: Object.keys(this.file?.pendingRetains ?? {}).length,
+      pendingRetainCount: Object.values(this.file?.pendingRetains ?? {})
+        .filter(operation => ['pending', 'submitted', 'processing', 'unknown', 'not_found'].includes(operation.status)).length,
       lastSyncAt: this.file?.lastSyncAt,
       sizeBytes,
       root: this.root
@@ -238,9 +256,15 @@ export class CacheService {
 
   private async persist(): Promise<void> {
     if (!this.filePath) return;
-    await fs.promises.mkdir(this.root, { recursive: true });
-    const temp = `${this.filePath}.${process.pid}.tmp`;
-    await fs.promises.writeFile(temp, JSON.stringify(this.file, null, 2), { encoding: 'utf8', mode: 0o600 });
-    await fs.promises.rename(temp, this.filePath);
+    const snapshot = JSON.stringify(this.file, null, 2);
+    const write = async () => {
+      await fs.promises.mkdir(this.root, { recursive: true });
+      const temp = `${this.filePath}.${process.pid}.tmp`;
+      await fs.promises.writeFile(temp, snapshot, { encoding: 'utf8', mode: 0o600 });
+      await fs.promises.rename(temp, this.filePath);
+    };
+    const current = this.persistence.then(write, write);
+    this.persistence = current;
+    await current;
   }
 }

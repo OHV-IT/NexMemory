@@ -2,6 +2,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const Module = require('node:module');
 const esbuild = require('esbuild');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
 function memento(initial = {}) {
   const data = { ...initial };
@@ -22,6 +26,8 @@ function harness(globalState, workspaceState, responses) {
   const vscode = {
     env: { remoteName: undefined },
     ConfigurationTarget: { Workspace: 2 },
+    FileType: { File: 1, SymbolicLink: 64 },
+    LanguageModelChatMessage: { User: text => ({ text }) },
     StatusBarAlignment: { Left: 1 },
     RelativePattern: class { constructor(base, pattern) { this.base = base; this.pattern = pattern; } },
     EventEmitter: class { event() {} fire() {} dispose() {} },
@@ -71,7 +77,7 @@ function harness(globalState, workspaceState, responses) {
     return new Response(JSON.stringify(response.body), { status: response.status });
   };
   return {
-    controller, requests, statuses, logs, watchers,
+    controller, requests, statuses, logs, watchers, vscode, config, folder,
     setProjectId(id) { projectId = id; },
     cleanup() { controller.dispose(); global.fetch = originalFetch; }
   };
@@ -82,6 +88,111 @@ const profile = {
   apiBasePath: '/v1/default', mcpBasePath: '/mcp',
   authMethod: 'none', timeout: 1000, maxRetries: 0, enabled: true
 };
+
+test('Einstellungs-Webview enthält ausführbares Initialisierungsskript', () => {
+  const h = harness(memento(), memento(), () => ({ status: 200, body: {} }));
+  try {
+    const html = h.controller.settings.html();
+    const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+    assert.ok(script);
+    assert.doesNotThrow(() => new vm.Script(script));
+    assert.match(script, /startInitialization/);
+    assert.match(script, /startGlobalInitialization/);
+  } finally { h.cleanup(); }
+});
+
+test('neue Retain-Operation wird sofort zur Statusprüfung angemeldet', async () => {
+  const h = harness(memento(), memento(), () => ({ status: 200, body: {} }));
+  try {
+    h.controller.profiles = [{ ...profile, serverUrl: 'http://localhost:8888/' }];
+    let stored;
+    let scheduled;
+    h.controller.activity.add = () => {};
+    h.controller.cache.setPendingRetain = async operation => { stored = operation; };
+    h.controller.pollPendingRetain = operation => { scheduled = operation; };
+    await h.controller.recordPendingRetain('project', 'synthetic memory', { ok: true, operationId: 'op-1' });
+    assert.equal(stored.server, 'http://localhost:8888');
+    assert.equal(stored.documentId, undefined);
+    assert.equal(scheduled.operationId, 'op-1');
+  } finally { h.cleanup(); }
+});
+
+test('Retain-Statusprüfung stoppt nach Abschluss und wechselt nicht das Profil', async () => {
+  const h = harness(memento(), memento(), () => ({ status: 200, body: { status: 'completed' } }));
+  try {
+    h.controller.profiles = [profile];
+    let updated;
+    h.controller.cache.updatePendingRetain = async (_id, value) => { updated = value; };
+    const operation = {
+      operationId: 'op-1', profileId: 'home', server: 'http://localhost:8888/', tenant: 'default', apiBasePath: '/v1/default',
+      bankId: 'project', contentHash: 'synthetic', status: 'submitted',
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+    };
+    assert.equal(await h.controller.checkPendingRetain(operation), false);
+    assert.equal(updated.status, 'completed');
+    assert.equal(h.requests.length, 1);
+    h.controller.profiles = [{ ...profile, id: 'other' }];
+    assert.equal(await h.controller.checkPendingRetain(operation), false);
+    assert.equal(h.requests.length, 1);
+  } finally { h.cleanup(); }
+});
+
+test('Wissenslückenprüfung fragt nur die Projektbank ab und bewertet fehlende Treffer vorsichtig', async () => {
+  const h = harness(memento(), memento(), () => ({ status: 200, body: { results: [] } }));
+  try {
+    h.controller.profiles = [profile];
+    h.controller.projects = [{ name: 'Example', bankId: 'project' }];
+    const result = await h.controller.checkInitializationGaps();
+    assert.match(result, /Fehlende Treffer beweisen keine Wissenslücke/);
+    assert.equal(h.requests.length, 3);
+    assert.ok(h.requests.every(request => new URL(request.url).pathname.includes('/banks/project/')));
+    h.controller.projects[0].bankId = 'global';
+    await assert.rejects(h.controller.checkInitializationGaps(), /Projektbank/);
+    assert.equal(h.requests.length, 3);
+  } finally { h.cleanup(); }
+});
+
+test('Projektinitialisierung nutzt das ausgewählte Modell ohne rohe Konfigurationswerte zu übertragen', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nexmemory-controller-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'config.json');
+  fs.writeFileSync(file, '{"api_key":"synthetic-private-value"}');
+  const h = harness(memento(), memento(), () => ({ status: 200, body: {} }));
+  try {
+    h.folder.uri.fsPath = root;
+    h.config['retain.asyncPreferred'] = false;
+    h.vscode.workspace.findFiles = async () => [{ fsPath: file }];
+    h.vscode.workspace.fs = { stat: async () => ({ type: 1, size: fs.statSync(file).size }) };
+    h.vscode.FileType = { File: 1, SymbolicLink: 64 };
+    let prompt = '';
+    h.vscode.LanguageModelChatMessage = { User: text => ({ text }) };
+    h.vscode.lm.selectChatModels = async selector => {
+      assert.equal(selector.id, 'selected-model');
+      return [{ sendRequest: async messages => {
+        prompt = messages[0].text;
+        return { text: (async function* () { yield 'One JSON file was inspected.'; })() };
+      } }];
+    };
+    h.controller.profiles = [profile];
+    h.controller.projects = [{ name: 'Example', bankId: 'project' }];
+    await h.controller.startProjectInitialization({ model: 'selected-model', intensity: 'quick' });
+    for (let i = 0; i < 100 && h.controller.projectInitialization.getState().status === 'running'; i++) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.equal(h.controller.projectInitialization.getState().status, 'completed',
+      JSON.stringify(h.controller.projectInitialization.getState().errors));
+    assert.match(prompt, /File type: \.json/);
+    assert.doesNotMatch(prompt, /synthetic-private-value|api_key/);
+    const request = h.requests.find(item => item.method === 'POST');
+    assert.ok(request);
+    assert.doesNotMatch(request.body, /synthetic-private-value|api_key/);
+    const operations = await h.controller.cache.getPendingRetains('home', profile.serverUrl, 'project');
+    assert.equal(operations.length, 1);
+    assert.equal(operations[0].status, 'completed');
+    assert.ok(operations[0].operationId);
+    assert.doesNotMatch(JSON.stringify(operations), /synthetic-private-value|api_key/);
+  } finally { h.cleanup(); }
+});
 
 test('Profil aus altem Workspace wird übernommen und neue Projektbank nutzt den Projektnamen', async () => {
   const globalState = memento();

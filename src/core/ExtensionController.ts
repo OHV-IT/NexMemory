@@ -15,6 +15,7 @@ import { CacheService, PendingRetainOperation } from '../cache/CacheService';
 import { normalizeRecallBudget, RecallBudget } from '../hindsight/RecallBudget';
 import { createHash, randomUUID } from 'node:crypto';
 import { CentralMcpServer } from '../mcp/CentralMcpServer';
+import { ProjectInitializationService, ProjectInitializationOptions, ProjectInitializationState, ProjectInitializationCallbacks } from '../projects/ProjectInitializationService';
 
 interface BankConfigBackup {
   id: string;
@@ -59,6 +60,9 @@ export class ExtensionController {
   private pendingPollTimers: ReturnType<typeof setTimeout>[] = [];
   private centralMcpServer: CentralMcpServer | undefined;
   private readonly lmToolDisposables: vscode.Disposable[] = [];
+  private readonly projectInitialization: ProjectInitializationService;
+  private readonly globalInitialization: ProjectInitializationService;
+  private approvedGlobalKnowledge: string[] = [];
   private readonly centralToolStats = new Map<string, {
     bankId?: string;
     lastCall?: string;
@@ -77,6 +81,43 @@ export class ExtensionController {
     this.mcpProvider = new McpDefinitionProvider();
     this.activity = new ActivityLog(context);
     this.cache = new CacheService(context);
+    const initializationCallbacks: ProjectInitializationCallbacks = {
+      getTargets: () => this.initializationTargets(),
+      analyzeFile: async (model, facts) => {
+        const [selected] = await vscode.lm.selectChatModels({ id: model });
+        if (!selected) throw new Error('Das ausgewählte Analysemodell ist nicht verfügbar.');
+        const response = await selected.sendRequest([
+          vscode.LanguageModelChatMessage.User(
+            `Describe only the supplied aggregate file statistics. Do not invent details. No source code is provided.\n${facts}`
+          )
+        ]);
+        let text = '';
+        for await (const part of response.text) {
+          text += part;
+          if (text.length > 12000) throw new Error('Die Modellantwort ist zu lang.');
+        }
+        return text;
+      },
+      getGlobalKnowledge: async () => {
+        const approved = this.approvedGlobalKnowledge;
+        this.approvedGlobalKnowledge = [];
+        return approved;
+      },
+      stateChanged: state => this.settings?.updateInitializationState(state),
+      retain: (bankId, text, tags, operationId, scope) => this.retainInitialization(bankId, text, tags, operationId, scope),
+      recall: async (bankId, query) => {
+        const client = this.client();
+        if (!client) return { ok: false, error: 'Kein aktives Hindsight-Profil.' };
+        const result = await client.recall(bankId, query, 'mid', 4096, this.configuration.get<number>('timeout.recall', 60000));
+        return { ok: result.ok, data: result.data, error: result.error };
+      },
+      waitForOperation: (bankId, operationId, signal) => this.waitForInitializationOperation(bankId, operationId, signal)
+    };
+    this.projectInitialization = new ProjectInitializationService(context, initializationCallbacks);
+    this.globalInitialization = new ProjectInitializationService(context, {
+      ...initializationCallbacks,
+      stateChanged: state => this.settings?.updateGlobalInitializationState(state)
+    }, 'global');
     this.hookBridge = new HookBridge({
       sessionStart: () => this.prepareSessionContext(),
       userPromptSubmitted: (prompt) => this.preparePromptRecall(prompt),
@@ -97,6 +138,37 @@ export class ExtensionController {
       loadMission: (bankId, mission) => this.loadMission(bankId, mission),
       saveMission: (bankId, mission, value) => this.saveMission(bankId, mission, value),
       getProjects: () => this.projects,
+      getVersion: () => {
+        const version: unknown = this.context.extension.packageJSON.version;
+        if (typeof version !== 'string') throw new Error('Die Erweiterungsversion ist nicht verfügbar.');
+        return version;
+      },
+      getInitializationState: () => this.projectInitialization.getState(),
+      getGlobalInitializationState: () => this.globalInitialization.getState(),
+      getInitializationDefaults: () => this.context.globalState.get<Partial<ProjectInitializationOptions>>('nexMemory.projectInitialization.defaults') ?? {},
+      getInitializationModels: async () => (await vscode.lm.selectChatModels()).map(model => ({ id: model.id, name: model.name })),
+      previewInitialization: async options => {
+        if (!vscode.workspace.isTrusted) throw new Error('Die Projektanalyse erfordert einen vertrauenswürdigen Workspace.');
+        return this.projectInitialization.preview(
+          options.intensity === 'quick' || options.intensity === 'deep' ? options.intensity : 'standard',
+          options.excludePatterns ?? []
+        );
+      },
+      checkInitializationGaps: () => this.checkInitializationGaps(),
+      startInitialization: options => this.startProjectInitialization(options),
+      startGlobalInitialization: text => this.startGlobalInitialization(text),
+      pauseInitialization: () => this.projectInitialization.pause(),
+      resumeInitialization: async () => {
+        const state = this.projectInitialization.getState();
+        if (state.status === 'paused') {
+          this.projectInitialization.resume();
+        } else if (state.options) {
+          await this.startProjectInitialization(state.options);
+        } else {
+          throw new Error('Keine fortsetzbare Projektanalyse vorhanden.');
+        }
+      },
+      cancelInitialization: () => this.projectInitialization.cancel(),
       getActivity: () => this.activity.getAll(),
       getCacheState: () => this.getCacheState(),
       syncCache: (bankId?) => this.syncCache(bankId),
@@ -147,11 +219,204 @@ export class ExtensionController {
     await this.context.globalState.update(this.profileKey, profiles);
     await this.context.globalState.update(this.activeProfileKey, activeId);
     await this.initialize();
+    this.startPendingRetainChecks();
   }
 
   private activeProfile(): ConnectionProfile | undefined {
     const id = this.context.globalState.get<string>(this.activeProfileKey) ?? 'default';
     return this.profiles.find(profile => profile.id === id) ?? this.profiles[0];
+  }
+
+  private initializationTargets(): { projectBankId?: string; globalBankId: string; profileScope: string } {
+    const profile = this.activeProfile();
+    return {
+      projectBankId: this.configuration.get<boolean>('projectMemory.enabled', true) ? this.projects[0]?.bankId : undefined,
+      globalBankId: this.configuration.get<string>('globalMemory.bankId', 'global'),
+      profileScope: profile?.enabled && /^https?:\/\//i.test(profile.serverUrl)
+        ? JSON.stringify([profile.id, profile.serverUrl, profile.apiBasePath])
+        : ''
+    };
+  }
+
+  private async retainInitialization(
+    bankId: string, text: string, tags: string[], operationId: string, scope: 'project' | 'global'
+  ): Promise<{ ok: boolean; operationId?: string; error?: string }> {
+    const profile = this.activeProfile();
+    const initial = this.initializationTargets();
+    const targetMatches = () => {
+      const current = this.initializationTargets();
+      return !!initial.profileScope && current.profileScope === initial.profileScope && (scope === 'project'
+        ? current.projectBankId === bankId && bankId !== current.globalBankId
+        : current.globalBankId === bankId);
+    };
+    if (!profile || !targetMatches()) return { ok: false, error: 'Profil oder Zielbank ist ungültig.' };
+    const now = new Date().toISOString();
+    const operation: PendingRetainOperation = {
+      operationId, profileId: profile.id, server: this.cache.normalizeServer(profile.serverUrl),
+      tenant: 'default', apiBasePath: profile.apiBasePath, bankId,
+      contentHash: createHash('sha256').update(text).digest('hex'),
+      status: 'pending', createdAt: now, updatedAt: now
+    };
+    await this.cache.setPendingRetain(operation);
+    if (!targetMatches()) {
+      await this.cache.updatePendingRetain(operationId, { status: 'cancelled', error: 'Profil oder Zielbank geändert; nichts übertragen.' });
+      return { ok: false, error: 'Profil oder Zielbank hat sich vor der Übertragung geändert.' };
+    }
+    const client = this.client();
+    if (!client) {
+      await this.cache.updatePendingRetain(operationId, { status: 'cancelled', error: 'Kein aktives Hindsight-Profil.' });
+      return { ok: false, error: 'Kein aktives Hindsight-Profil.' };
+    }
+    const asyncRetain = this.configuration.get<boolean>('retain.asyncPreferred', true);
+    const result = await client.retain(bankId, text, tags, {
+      async: asyncRetain, operationId,
+      timeoutMs: this.configuration.get<number>('timeout.retain', 180000)
+    });
+    const status: PendingRetainOperation['status'] = result.ok ? asyncRetain ? 'submitted' : 'completed' : 'unknown';
+    if (result.operationId && result.operationId !== operationId) {
+      await this.cache.updatePendingRetain(operationId, { status: 'unknown', error: 'Server meldet eine abweichende Operation-ID.' });
+      await this.cache.setPendingRetain({ ...operation, operationId: result.operationId, status, error: result.error });
+    } else {
+      await this.cache.updatePendingRetain(operationId, { status, error: result.error });
+    }
+    return { ok: result.ok, operationId: result.operationId, error: result.error };
+  }
+
+  private async waitForInitializationOperation(
+    bankId: string, operationId: string, signal: AbortSignal
+  ): Promise<'completed' | 'failed' | 'unknown'> {
+    const profileScope = this.initializationTargets().profileScope;
+    const maxDuration = Math.max(0, this.configuration.get<number>('retain.maxVerificationMs', 300000));
+    const started = Date.now();
+    for (const delay of [5000, 10000, 15000, 30000, 60000]) {
+      if (Date.now() - started + delay > maxDuration || signal.aborted) break;
+      const continued = await new Promise<boolean>(resolve => {
+        const abort = () => { clearTimeout(timer); resolve(false); };
+        const timer = setTimeout(() => {
+          signal.removeEventListener('abort', abort);
+          resolve(true);
+        }, delay);
+        signal.addEventListener('abort', abort, { once: true });
+        if (signal.aborted) abort();
+      });
+      if (!continued || this.initializationTargets().profileScope !== profileScope) break;
+      const client = this.client();
+      if (!client) break;
+      const result = await client.getOperationStatus(bankId, operationId, this.configuration.get<number>('timeout.status', 15000));
+      if (result.ok && result.data && typeof result.data === 'object' && 'status' in result.data) {
+        const status = (result.data as { status?: unknown }).status;
+        if (status === 'completed' || status === 'failed' || status === 'cancelled' || status === 'pending' || status === 'processing') {
+          await this.cache.updatePendingRetain(operationId, { status, lastCheckedAt: new Date().toISOString() });
+          if (status === 'completed') return 'completed';
+          if (status === 'failed' || status === 'cancelled') return 'failed';
+          continue;
+        }
+      }
+      await this.cache.updatePendingRetain(operationId, { status: 'unknown', lastCheckedAt: new Date().toISOString(), error: result.error });
+    }
+    return 'unknown';
+  }
+
+  private async startProjectInitialization(input: Partial<ProjectInitializationOptions>): Promise<ProjectInitializationState> {
+    if (!vscode.workspace.isTrusted) throw new Error('Die Projektanalyse erfordert einen vertrauenswürdigen Workspace.');
+    if (['running', 'paused'].includes(this.globalInitialization.getState().status)) throw new Error('Eine globale Initialisierung läuft bereits.');
+    if (['running', 'paused'].includes(this.projectInitialization.getState().status)) throw new Error('Eine Projektanalyse läuft bereits.');
+    const project = this.projects[0];
+    if (!project?.bankId) throw new Error('Keine Projektspeicherbank zugeordnet.');
+    if (!input.model?.trim()) throw new Error('Bitte ein verfügbares Analysemodell auswählen.');
+    if (input.bankId && input.bankId !== project.bankId) throw new Error('Die Zielbank entspricht nicht der aktuellen Projektbank.');
+    if (input.globalKnowledge || input.categories?.length) {
+      throw new Error('Eine gewählte Analyseoption ist noch nicht verfügbar.');
+    }
+    const options: ProjectInitializationOptions = {
+      projectName: project.name,
+      bankId: project.bankId,
+      model: input.model,
+      intensity: input.intensity === 'quick' || input.intensity === 'deep' ? input.intensity : 'standard',
+      categories: [],
+      excludePatterns: input.excludePatterns ?? [],
+      considerExisting: input.considerExisting === true,
+      avoidDuplicates: true,
+      architecture: input.architecture === true,
+      database: input.database === true,
+      gitHistory: input.gitHistory === true,
+      openTasks: input.openTasks === true,
+      globalKnowledge: false,
+      verifyStorage: input.verifyStorage === true,
+      savePersonalDefault: input.savePersonalDefault === true,
+      reanalyzeUnchanged: input.reanalyzeUnchanged === true
+    };
+    const result = await this.projectInitialization.start(options);
+    if (options.savePersonalDefault && result.status === 'running') {
+      const { projectName: _projectName, bankId: _bankId, ...defaults } = options;
+      await this.context.globalState.update('nexMemory.projectInitialization.defaults', defaults);
+    }
+    return result;
+  }
+
+  private async startGlobalInitialization(text: string): Promise<void> {
+    if (!this.configuration.get<boolean>('globalMemory.enabled', true)) throw new Error('Das globale Gedächtnis ist deaktiviert.');
+    if (['running', 'paused'].includes(this.projectInitialization.getState().status)) throw new Error('Eine Projektanalyse läuft bereits.');
+    if (['running', 'paused'].includes(this.globalInitialization.getState().status)) throw new Error('Eine globale Initialisierung läuft bereits.');
+    if (!text.trim()) throw new Error('Kein freigegebenes globales Grundwissen eingegeben.');
+    const bankId = this.initializationTargets().globalBankId;
+    const choice = await vscode.window.showWarningMessage(
+      `Freigegebenes globales Grundwissen in die Speicherbank "${bankId}" übertragen?`,
+      { modal: true }, 'Übertragen'
+    );
+    if (choice !== 'Übertragen') return;
+    if (['running', 'paused'].includes(this.projectInitialization.getState().status)
+      || ['running', 'paused'].includes(this.globalInitialization.getState().status)) {
+      throw new Error('Eine Initialisierung läuft bereits.');
+    }
+    this.approvedGlobalKnowledge = [text.trim()];
+    const result = await this.globalInitialization.start({
+      projectName: 'Globales Grundwissen',
+      bankId,
+      model: '',
+      intensity: 'quick',
+      categories: [],
+      excludePatterns: [],
+      considerExisting: false,
+      avoidDuplicates: true,
+      architecture: false,
+      database: false,
+      gitHistory: false,
+      openTasks: false,
+      globalKnowledge: true,
+      verifyStorage: false,
+      savePersonalDefault: false
+    }, 'global');
+    if (result.status === 'failed') {
+      this.approvedGlobalKnowledge = [];
+      throw new Error(result.errors.join(' ') || 'Globales Grundwissen konnte nicht initialisiert werden.');
+    }
+  }
+
+  private async checkInitializationGaps(): Promise<string> {
+    const targets = this.initializationTargets();
+    const bankId = targets.projectBankId;
+    if (!targets.profileScope || !bankId || bankId === targets.globalBankId) throw new Error('Keine gültige Projektbank oder Serververbindung konfiguriert.');
+    const client = this.client();
+    if (!client) throw new Error('Kein aktives Hindsight-Profil.');
+    const counts: string[] = [];
+    for (const [label, query] of [['Architektur', 'project architecture'], ['Datenbank', 'project database'], ['Aufgaben', 'project open tasks']] as const) {
+      const current = this.initializationTargets();
+      if (current.profileScope !== targets.profileScope || current.projectBankId !== bankId || bankId === current.globalBankId) {
+        throw new Error('Profil oder Projektbank hat sich während der Prüfung geändert.');
+      }
+      const result = await client.recall(bankId, query, 'low', 512, this.configuration.get<number>('timeout.recall', 60000));
+      const after = this.initializationTargets();
+      if (after.profileScope !== targets.profileScope || after.projectBankId !== bankId || bankId === after.globalBankId) {
+        throw new Error('Profil oder Projektbank hat sich während der Prüfung geändert.');
+      }
+      if (!result.ok || !result.data || typeof result.data !== 'object'
+        || !('results' in result.data) || !Array.isArray(result.data.results)) {
+        throw new Error(result.error ?? 'Die Wissensprüfung lieferte keine auswertbare Antwort.');
+      }
+      counts.push(`${label}: ${result.data.results.length}`);
+    }
+    return `${counts.join(' · ')} Treffer. Fehlende Treffer beweisen keine Wissenslücke.`;
   }
 
   async testProfile(profile: ConnectionProfile, apiKey?: string): Promise<{ ok: boolean; status?: number; error?: string }> {
@@ -348,19 +613,21 @@ export class ExtensionController {
     const operationId = result.operationId;
     if (!operationId) return;
     const contentHash = createHash('sha256').update(text).digest('hex');
-    await this.cache.setPendingRetain({
+    const operation: PendingRetainOperation = {
       operationId,
       profileId: profile.id,
-      server: profile.serverUrl,
+      server: this.cache.normalizeServer(profile.serverUrl),
       tenant: 'default',
+      apiBasePath: profile.apiBasePath,
       bankId,
       contentHash,
-      documentId: `nexmemory-${operationId}`,
       status: result.ok ? 'submitted' : 'unknown',
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       error: result.error
-    });
+    };
+    await this.cache.setPendingRetain(operation);
+    if (this.configuration.get<boolean>('retain.verifyAfterTimeout', true)) this.pollPendingRetain(operation);
     this.activity.add({
       timestamp: new Date().toISOString(),
       event: result.ok ? 'retain-accepted' : 'retain-timeout-unknown',
@@ -388,30 +655,39 @@ export class ExtensionController {
     }
   }
 
-  private pollPendingRetain(operation: { operationId: string; bankId: string; createdAt: string }): void {
-    const delays = [5000, 15000, 30000, 60000, 120000];
-    let elapsed = 0;
+  private pollPendingRetain(operation: PendingRetainOperation): void {
+    const delays = [5000, 10000, 15000, 30000, 60000];
     const next = (index: number) => {
       if (index >= delays.length) return;
-      elapsed += delays[index] ?? 0;
       const timer = setTimeout(() => {
-        void this.checkPendingRetain(operation, elapsed).then(() => next(index + 1));
+        void this.checkPendingRetain(operation).then(keepChecking => {
+          if (keepChecking) next(index + 1);
+        }).catch(error => this.logger.error(`Retain-Status konnte nicht geprüft werden: ${error instanceof Error ? error.message : String(error)}`));
       }, delays[index]);
       this.pendingPollTimers.push(timer);
     };
     next(0);
   }
 
-  private async checkPendingRetain(operation: { operationId: string; bankId: string; createdAt: string }, elapsed: number): Promise<void> {
+  private async checkPendingRetain(operation: PendingRetainOperation): Promise<boolean> {
     const profile = this.activeProfile();
-    if (!profile) return;
-    if (elapsed > this.configuration.get<number>('retain.maxVerificationMs', 300000)) return;
+    if (!profile || profile.id !== operation.profileId
+      || this.cache.normalizeServer(profile.serverUrl) !== this.cache.normalizeServer(operation.server)) return false;
+    if (!operation.apiBasePath || profile.apiBasePath !== operation.apiBasePath) {
+      this.logger.warn('Retain-Status bleibt unbestätigt: API-Basispfad fehlt oder hat sich geändert.');
+      return false;
+    }
+    if (Date.now() - new Date(operation.createdAt).getTime() > this.configuration.get<number>('retain.maxVerificationMs', 300000)) return false;
     const client = this.client();
-    if (!client) return;
-    const result = await client.getOperationStatus(operation.bankId, operation.operationId);
+    if (!client) return false;
+    const result = await client.getOperationStatus(operation.bankId, operation.operationId, this.configuration.get<number>('timeout.status', 15000));
+    const active = this.activeProfile();
+    if (!active || active.id !== operation.profileId
+      || this.cache.normalizeServer(active.serverUrl) !== this.cache.normalizeServer(operation.server)
+      || active.apiBasePath !== operation.apiBasePath) return false;
     if (!result.ok || !result.data) {
       await this.cache.updatePendingRetain(operation.operationId, { status: 'unknown', lastCheckedAt: new Date().toISOString(), error: result.error });
-      return;
+      return true;
     }
     const data = result.data as { status?: string };
     const knownStatuses: PendingRetainOperation['status'][] = ['pending', 'processing', 'completed', 'failed', 'cancelled', 'not_found'];
@@ -423,6 +699,7 @@ export class ExtensionController {
       lastCheckedAt: new Date().toISOString(),
       error: status === 'failed' ? 'Hindsight processing failed' : undefined
     });
+    return !['completed', 'failed', 'cancelled'].includes(status);
   }
 
   private startCacheSyncTimer(): void {
