@@ -20,6 +20,9 @@ function bundleModule(entryPoint, exportsName) {
       McpHttpServerDefinition: class {
         constructor(label, uri, headers, version) { Object.assign(this, { label, uri, headers, version }); }
       },
+      McpStdioServerDefinition: class {
+        constructor(label, command, args, env, version) { Object.assign(this, { label, command, args, env, version }); }
+      },
       EventEmitter: class {
         constructor() { this.event = () => {}; }
         fire() {}
@@ -51,7 +54,9 @@ test('zentraler MCP-Modus registriert genau einen Server', () => {
   const definitions = provider.provideMcpServerDefinitions();
   assert.equal(definitions.length, 1);
   assert.equal(definitions[0].label, 'NexMemory');
-  assert.equal(definitions[0].uri.value, 'http://127.0.0.1:54321/mcp');
+  assert.equal(definitions[0].command, process.execPath);
+  assert.ok(definitions[0].args.includes('--url'));
+  assert.ok(definitions[0].args.includes('http://127.0.0.1:54321/mcp'));
 });
 
 test('separate Registrierung bleibt ein expliziter Modus und zentraler Modus erzeugt keine doppelte Hindsight-ID', () => {

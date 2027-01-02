@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.8
+
+- Zentraler MCP-Server wird als benannte STDIO-Bridge `NexMemory` registriert statt als dynamischer HTTP-Endpunkt.
+- Veraltete NexMemory-Hook-Dateien werden beim Extension-Start entfernt; Hooks werden nicht mehr automatisch wieder angelegt.
+- API-Keys bleiben in SecretStorage und werden nicht als MCP-Prozessargumente übergeben.
+- Live-Tests prüfen STDIO-Provider, MCP-Initialize und `tools/list`.
+
 ## 0.3.7
 
 - Zentraler lokaler MCP-HTTP-Server über das offizielle MCP TypeScript SDK.

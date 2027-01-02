@@ -1,4 +1,6 @@
 const esbuild = require('esbuild');
+const fs = require('fs');
+const path = require('path');
 
 const watch = process.argv.includes('--watch');
 const options = {
@@ -16,10 +18,18 @@ const options = {
 async function build() {
   if (watch) {
     const context = await esbuild.context(options);
+    fs.copyFileSync(
+      path.join(__dirname, 'src', 'mcp', 'nexmemory-mcp-bridge.cjs'),
+      path.join(__dirname, 'dist', 'nexmemory-mcp-bridge.cjs')
+    );
     await context.watch();
     console.log('NexMemory Watch-Modus aktiv');
   } else {
     await esbuild.build(options);
+    fs.copyFileSync(
+      path.join(__dirname, 'src', 'mcp', 'nexmemory-mcp-bridge.cjs'),
+      path.join(__dirname, 'dist', 'nexmemory-mcp-bridge.cjs')
+    );
     console.log('NexMemory Build erstellt');
   }
 }

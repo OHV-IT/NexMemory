@@ -2,7 +2,7 @@
   "name": "nexmemory",
   "displayName": "NexMemory",
   "description": "Projektbezogene KI-Erinnerungen mit einem zentralen Hindsight-Server",
-  "version": "0.3.7",
+  "version": "0.3.8",
   "publisher": "nexsuite",
   "license": "MIT",
   "extensionKind": [

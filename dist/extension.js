@@ -7879,9 +7879,11 @@ var McpDefinitionProvider = class {
     if (this.mode === "disabled") return definitions;
     if (this.mode === "central") {
       if (!this.centralUrl) return definitions;
-      definitions.push(new vscode3.McpHttpServerDefinition(
+      const bridgePath = require("node:path").join(__dirname, "nexmemory-mcp-bridge.cjs");
+      definitions.push(new vscode3.McpStdioServerDefinition(
         "NexMemory",
-        vscode3.Uri.parse(this.centralUrl),
+        process.execPath,
+        [bridgePath, "--url", this.centralUrl],
         void 0,
         "1.0.0"
       ));
@@ -8188,7 +8190,7 @@ else if(page==='Cache und Synchronisierung')h='<h2>Cache und Synchronisierung</h
 else if(page==='Sicherheit')h='<h2>Sicherheit</h2>'+boolRow('Workspace Trust erforderlich','nexMemory.security.requireWorkspaceTrust',state?.requireTrust??true)+boolRow('Geheimnisschutz','nexMemory.security.secretProtection',true)+'<p class="hint">API-Keys werden ausschlie\xDFlich in SecretStorage gespeichert.</p>';
 else if(page==='Diagnose')h='<h2>Diagnose</h2><div class="actions"><button class="btn" data-command="nexMemory.runDiagnostics">Diagnose ausf\xFChren</button><button class="btn secondary" data-command="nexMemory.openLog">Protokoll \xF6ffnen</button></div>';
 else if(page==='Erweitert')h='<h2>Erweitert</h2>'+boolRow('Benachrichtigungen','nexMemory.notifications.enabled',true)+'<div class="form-grid">'+field('Verbindungs-Timeout','nexMemory.connection.timeout','15000',{type:'number'})+field('Wiederholungsversuche','nexMemory.connection.maxRetries','3',{type:'number'})+'</div>';
-else h='<h2>\xDCber NexMemory</h2><div class="card"><h3>Version 0.3.7</h3><p>Unabh\xE4ngige VS-Code-Erweiterung f\xFCr projektbezogene Hindsight-Speicherbanken.</p></div>';
+else h='<h2>\xDCber NexMemory</h2><div class="card"><h3>Version 0.3.8</h3><p>Unabh\xE4ngige VS-Code-Erweiterung f\xFCr projektbezogene Hindsight-Speicherbanken.</p></div>';
 document.getElementById('main').innerHTML='<section class="page active">'+h+'</section>';
 bindPage();
 if(page==='Dashboard'&&state)fillDashboard();
@@ -40543,6 +40545,8 @@ var ExtensionController = class {
   centralToolStats = /* @__PURE__ */ new Map();
   async start() {
     await this.cache.load();
+    this.hookInstaller.remove();
+    this.hookInstaller.remove();
     await this.configuration.migrateRecallBudget();
     const shared = this.context.globalState.get(this.profileKey);
     const legacy = this.context.workspaceState.get(this.profileKey);
@@ -40556,9 +40560,7 @@ var ExtensionController = class {
     this.statusBar.setState(this.configuration.get("enabled", true) ? "Verbinde" : "Deaktiviert", this.configuration.get("enabled", true) ? "sync~spin" : "circle-slash");
     await this.registerMcp();
     await this.initialize();
-    if (this.configuration.get("agentIntegration.enabled", true) && this.configuration.get("agentInstructions.enabled", true) && this.configuration.get("automation.hooks.enabled", true)) {
-      await this.startHookAutomation();
-    } else if (this.configuration.get("agentInstructions.enabled", true)) {
+    if (this.configuration.get("agentInstructions.enabled", true)) {
       this.hookInstaller.installInstruction(
         this.configuration.get("agentInstructions.text", this.hookInstaller.readInstruction())
       );

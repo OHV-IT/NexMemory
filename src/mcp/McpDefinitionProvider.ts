@@ -28,9 +28,11 @@ export class McpDefinitionProvider implements vscode.McpServerDefinitionProvider
     if (this.mode === 'disabled') return definitions;
     if (this.mode === 'central') {
       if (!this.centralUrl) return definitions;
-      definitions.push(new vscode.McpHttpServerDefinition(
+      const bridgePath = require('node:path').join(__dirname, 'nexmemory-mcp-bridge.cjs');
+      definitions.push(new vscode.McpStdioServerDefinition(
         'NexMemory',
-        vscode.Uri.parse(this.centralUrl),
+        process.execPath,
+        [bridgePath, '--url', this.centralUrl],
         undefined,
         '1.0.0'
       ));

@@ -108,6 +108,8 @@ export class ExtensionController {
 
   async start(): Promise<void> {
     await this.cache.load();
+    this.hookInstaller.remove();
+    this.hookInstaller.remove();
     await this.configuration.migrateRecallBudget();
     const shared = this.context.globalState.get<ConnectionProfile[]>(this.profileKey);
     const legacy = this.context.workspaceState.get<ConnectionProfile[]>(this.profileKey);
@@ -121,11 +123,7 @@ export class ExtensionController {
     this.statusBar.setState(this.configuration.get<boolean>('enabled', true) ? 'Verbinde' : 'Deaktiviert', this.configuration.get<boolean>('enabled', true) ? 'sync~spin' : 'circle-slash');
     await this.registerMcp();
     await this.initialize();
-    if (this.configuration.get<boolean>('agentIntegration.enabled', true)
-      && this.configuration.get<boolean>('agentInstructions.enabled', true)
-      && this.configuration.get<boolean>('automation.hooks.enabled', true)) {
-      await this.startHookAutomation();
-    } else if (this.configuration.get<boolean>('agentInstructions.enabled', true)) {
+    if (this.configuration.get<boolean>('agentInstructions.enabled', true)) {
       this.hookInstaller.installInstruction(
         this.configuration.get<string>('agentInstructions.text', this.hookInstaller.readInstruction())
       );
