@@ -13,6 +13,7 @@ import { HookBridge } from '../hooks/HookBridge';
 import { HookInstaller } from '../hooks/HookInstaller';
 import { CacheService } from '../cache/CacheService';
 import { normalizeRecallBudget, RecallBudget } from '../hindsight/RecallBudget';
+import { CentralMcpServer } from '../mcp/CentralMcpServer';
 
 interface BankConfigBackup {
   id: string;
@@ -54,6 +55,14 @@ export class ExtensionController {
   private readonly cache: CacheService;
   private syncTimer: ReturnType<typeof setInterval> | undefined;
   private cacheOffline = false;
+  private centralMcpServer: CentralMcpServer | undefined;
+  private readonly centralToolStats = new Map<string, {
+    bankId?: string;
+    lastCall?: string;
+    lastError?: string;
+    successCount: number;
+    failureCount: number;
+  }>();
 
   constructor(
     private readonly context: vscode.ExtensionContext
@@ -92,6 +101,7 @@ export class ExtensionController {
       getAgentInstruction: () => this.getAgentInstruction(),
       saveAgentInstruction: (value) => this.saveAgentInstruction(value),
       resetAgentInstruction: () => this.resetAgentInstruction(),
+      getCentralToolDiagnostics: () => this.getCentralToolDiagnostics(),
       refresh: () => this.initialize()
     });
   }
@@ -388,6 +398,69 @@ export class ExtensionController {
 
   async registerMcp(): Promise<void> {
     if (!this.configuration.get<boolean>('autoRegisterMcp', true)) return;
+    const mode = this.configuration.get<'central' | 'separate' | 'disabled'>('mcp.mode', 'central');
+    if (mode === 'disabled') {
+      this.mcpRegistration?.dispose();
+      this.mcpProvider.setState(this.profiles, this.projects, undefined, this.activeProfile()?.id, this.configuration.get<string>('globalMemory.bankId', 'global'), 'disabled');
+      await this.centralMcpServer?.dispose();
+      this.centralMcpServer = undefined;
+      return;
+    }
+    if (mode === 'central') {
+      if (!this.centralMcpServer) {
+        this.centralMcpServer = new CentralMcpServer({
+          targets: () => ({
+            globalBankId: this.configuration.get<string>('globalMemory.bankId', 'global'),
+            projectBankId: this.projects[0]?.bankId,
+            profileId: this.activeProfile()?.id,
+            serverUrl: this.activeProfile()?.serverUrl
+          }),
+          recall: async (bankId, query, budget, maxTokens) => {
+            const client = this.client();
+            if (!client) return { ok: false, error: 'Kein aktives Hindsight-Profil' };
+            return client.recall(bankId, query, budget, maxTokens);
+          },
+          retain: async (bankId, text, tags) => {
+            const client = this.client();
+            if (!client) return { ok: false, error: 'Kein aktives Hindsight-Profil' };
+            return client.retain(bankId, text, tags);
+          },
+          reflect: async (bankId, query, budget, maxTokens) => {
+            const client = this.client();
+            if (!client) return { ok: false, error: 'Kein aktives Hindsight-Profil' };
+            return client.reflect(bankId, query, budget, maxTokens);
+          },
+          toolEnabled: (toolName) => this.configuration.get<boolean>(`mcp.tools.${toolName}`, true),
+          recordTool: (toolName, bankId, success, error, count) => {
+            const current = this.centralToolStats.get(toolName) ?? {
+              successCount: 0,
+              failureCount: 0
+            };
+            current.bankId = bankId;
+            current.lastCall = new Date().toISOString();
+            current.lastError = success ? undefined : error;
+            if (success) current.successCount++;
+            else current.failureCount++;
+            this.centralToolStats.set(toolName, current);
+            this.activity.add({
+              timestamp: current.lastCall,
+              event: 'central-mcp-tool',
+              bankId: bankId ?? '',
+              operation: toolName.startsWith('retain') ? 'retain' : toolName.startsWith('reflect') ? 'reflect' : 'recall',
+              found: count,
+              success,
+              error
+            });
+          }
+        }, this.logger);
+      }
+      const centralUrl = await this.centralMcpServer.start();
+      this.mcpProvider.setState(this.profiles, this.projects, undefined, this.activeProfile()?.id, this.configuration.get<string>('globalMemory.bankId', 'global'), 'central', centralUrl);
+      this.mcpRegistration?.dispose();
+      this.mcpRegistration = vscode.lm.registerMcpServerDefinitionProvider('nexMemory.mcp', this.mcpProvider);
+      this.disposables.push(this.mcpRegistration);
+      return;
+    }
     const secretHeaders: Record<string, Record<string, string>> = {};
     for (const profile of this.profiles) {
       const secret = await this.secrets.get(profile.id);
@@ -396,7 +469,7 @@ export class ExtensionController {
       else if (profile.authMethod === 'api-key') secretHeaders[profile.id] = { 'X-API-Key': secret };
       else if (profile.customHeaderName?.trim()) secretHeaders[profile.id] = { [profile.customHeaderName.trim()]: secret };
     }
-    this.mcpProvider.setState(this.profiles, this.projects, secretHeaders, this.activeProfile()?.id, this.configuration.get<string>('globalMemory.bankId', 'global'));
+    this.mcpProvider.setState(this.profiles, this.projects, secretHeaders, this.activeProfile()?.id, this.configuration.get<string>('globalMemory.bankId', 'global'), 'separate');
     this.mcpRegistration?.dispose();
     this.mcpRegistration = vscode.lm.registerMcpServerDefinitionProvider('nexMemory.mcp', this.mcpProvider);
     this.disposables.push(this.mcpRegistration);
@@ -712,6 +785,11 @@ export class ExtensionController {
       this.logger.warn('Projektspeicherbank: keine gültige Zuordnung');
     }
     this.logger.info(`MCP-Provider registriert: ${this.mcpRegistration ? 'ja' : 'nein'}; öffentliche MCP-Werkzeugaufrufe sind in dieser Extension-API nicht beobachtbar.`);
+    const toolMode = this.configuration.get<'central' | 'separate' | 'disabled'>('mcp.mode', 'central');
+    this.logger.info(`MCP-Modus: ${toolMode}; zentraler Endpunkt ${toolMode === 'central' ? (this.centralMcpServer?.getUrl() ?? 'nicht gestartet') : 'nicht aktiv'}`);
+    for (const tool of this.getCentralToolDiagnostics()) {
+      this.logger.info(`MCP-Werkzeug ${tool.name}: ${tool.registration}; Zielbank ${tool.bankId ?? '—'}; aktiviert ${tool.enabled ? 'ja' : 'nein'}; Erfolg ${tool.successCount}; Fehler ${tool.failureCount}; letzter Fehler ${tool.lastError ?? '—'}`);
+    }
     this.logger.info(`Agentenanweisung bereitgestellt: ${hookStatus.instructionInstalled ? 'ja' : 'nein'}; Pfad ${hookStatus.instructionPath}`);
     this.logger.info(`Agent-Hooks installiert: ${hookStatus.installed ? 'ja' : 'nein'}; Hook-Brücke ${this.hookBridge.getUrl() ? 'aktiv' : 'nicht aktiv'}; Kontextübergabe nur über offiziell unterstützte Hook-Ausgaben.`);
     if (projectId && projectId !== globalId) {
@@ -788,6 +866,49 @@ export class ExtensionController {
 
   getActivity(): ActivityEntry[] {
     return this.activity.getAll();
+  }
+
+  getCentralToolDiagnostics(): Array<{
+    name: string;
+    mode: 'central' | 'separate' | 'disabled';
+    enabled: boolean;
+    bankId?: string;
+    registration: 'registered' | 'disabled' | 'unknown';
+    lastCall?: string;
+    lastError?: string;
+    successCount: number;
+    failureCount: number;
+  }> {
+    const mode = this.configuration.get<'central' | 'separate' | 'disabled'>('mcp.mode', 'central');
+    const names = [
+      'recall_global', 'recall_project', 'recall_all',
+      'retain_global', 'retain_project', 'retain_auto',
+      'reflect_global', 'reflect_project', 'memory_status'
+    ];
+    return names.map(name => {
+      const enabled = this.configuration.get<boolean>(`mcp.tools.${name}`, true);
+      const stat = this.centralToolStats.get(name);
+      const targets = mode === 'central' ? {
+        global: this.configuration.get<string>('globalMemory.bankId', 'global'),
+        project: this.projects[0]?.bankId
+      } : undefined;
+      let bankId = stat?.bankId;
+      if (!bankId && targets) {
+        if (name.includes('global')) bankId = targets.global;
+        if (name.includes('project')) bankId = targets.project;
+      }
+      return {
+        name,
+        mode,
+        enabled,
+        bankId,
+        registration: mode === 'central' ? (enabled ? 'registered' : 'disabled') : 'unknown',
+        lastCall: stat?.lastCall,
+        lastError: stat?.lastError,
+        successCount: stat?.successCount ?? 0,
+        failureCount: stat?.failureCount ?? 0
+      };
+    });
   }
 
   clearActivity(): void {
@@ -939,6 +1060,7 @@ export class ExtensionController {
   dispose(): void {
     if (this.gitTimer) clearTimeout(this.gitTimer);
     if (this.syncTimer) clearInterval(this.syncTimer);
+    void this.centralMcpServer?.dispose();
     for (const watcher of this.gitWatchers) watcher.dispose();
     for (const disposable of this.disposables) disposable.dispose();
     this.statusBar.dispose();

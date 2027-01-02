@@ -42,6 +42,20 @@ test('Recall-Budget ist ein gültiges Enum und numerische Werte werden migriert'
   assert.equal(properties['nexMemory.recall.maxTokens'].default, 4096);
 });
 
+test('MCP besitzt zentralen Standardmodus und neun eindeutige Werkzeugschalter', () => {
+  const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+  const properties = pkg.contributes.configuration.properties;
+  assert.deepEqual(properties['nexMemory.mcp.mode'].enum, ['central', 'separate', 'disabled']);
+  assert.equal(properties['nexMemory.mcp.mode'].default, 'central');
+  for (const toolName of [
+    'recall_global', 'recall_project', 'recall_all',
+    'retain_global', 'retain_project', 'retain_auto',
+    'reflect_global', 'reflect_project', 'memory_status'
+  ]) {
+    assert.equal(properties[`nexMemory.mcp.tools.${toolName}`].default, true);
+  }
+});
+
 test('Alle erforderlichen Hauptbefehle sind registriert', () => {
   const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
   const commands = pkg.contributes.commands.map((entry) => entry.command);

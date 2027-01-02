@@ -40,7 +40,11 @@ export class ConfigurationService {
       'cache.enabled', 'cache.persist', 'cache.autoSync', 'cache.syncOnStart',
       'cache.syncOnProjectChange', 'cache.syncOnSettings', 'cache.backgroundSync',
       'cache.backgroundIntervalSeconds', 'cache.maxAgeDays', 'cache.offlineEnabled',
-      'recall.budget', 'recall.maxTokens'
+      'recall.budget', 'recall.maxTokens',
+      'mcp.mode',
+      'mcp.tools.recall_global', 'mcp.tools.recall_project', 'mcp.tools.recall_all',
+      'mcp.tools.retain_global', 'mcp.tools.retain_project', 'mcp.tools.retain_auto',
+      'mcp.tools.reflect_global', 'mcp.tools.reflect_project', 'mcp.tools.memory_status'
     ]) {
       await this.update(key, undefined);
     }

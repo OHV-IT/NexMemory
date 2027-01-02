@@ -19,6 +19,17 @@ interface SettingsCallbacks {
   getAgentInstruction(): string;
   saveAgentInstruction(value: string): Promise<string>;
   resetAgentInstruction(): Promise<void>;
+  getCentralToolDiagnostics(): Array<{
+    name: string;
+    mode: 'central' | 'separate' | 'disabled';
+    enabled: boolean;
+    bankId?: string;
+    registration: 'registered' | 'disabled' | 'unknown';
+    lastCall?: string;
+    lastError?: string;
+    successCount: number;
+    failureCount: number;
+  }>;
   refresh(): Promise<void>;
 }
 
@@ -151,6 +162,7 @@ export class SettingsPanel {
     const activity = this.callbacks.getActivity();
     const cacheState = await this.callbacks.getCacheState();
     const agentInstruction = this.callbacks.getAgentInstruction();
+    const centralToolDiagnostics = this.callbacks.getCentralToolDiagnostics();
     await this.panel?.webview.postMessage({
       type: 'state',
       state: {
@@ -160,6 +172,7 @@ export class SettingsPanel {
         activity,
         cache: cacheState,
         agentInstruction,
+        centralToolDiagnostics,
         environment: vscode.env.remoteName ? `Remote: ${vscode.env.remoteName}` : 'Lokal',
         remoteHost: vscode.env.remoteName ?? '—',
         workspaceTrust: vscode.workspace.isTrusted,
@@ -203,6 +216,8 @@ export class SettingsPanel {
         agentRecallOnStart: this.configuration.get<boolean>('agentIntegration.recallOnStart', true),
         agentRecallOnPrompt: this.configuration.get<boolean>('agentIntegration.recallOnPrompt', true),
         agentRetainOnStop: this.configuration.get<boolean>('agentIntegration.retainOnStop', true)
+        ,
+        mcpMode: this.configuration.get<string>('mcp.mode', 'central')
       }
     });
   }
@@ -246,7 +261,7 @@ else if(page==='Projektgedächtnis')h=projectPage();
 else if(page==='Speicherbanken')h=banksPage();
 else if(page==='Missionen und Direktiven')h=missionPage();
 else if(page==='Vorlagen')h='<h2>Vorlagen</h2><div class="card"><h3>Standardvorlagen</h3><p class="hint">Globale und projektspezifische Vorlagen werden beim Speichern einer neuen Speicherbank ausgewählt. Keine bestehende Bank wird bei einer Änderung automatisch überschrieben.</p><select id="template"><option>Globales Gedächtnis</option><option>Allgemeines Softwareprojekt</option><option>Oracle APEX</option><option>Oracle PL/SQL</option><option>PostgreSQL</option><option>Python/FastAPI</option><option>TypeScript</option><option>Webentwicklung</option><option>Docker und Infrastruktur</option><option>VS-Code-Erweiterung</option></select></div>';
-else if(page==='MCP-Server')h='<h2>MCP-Server</h2><div class="actions"><button class="btn" data-command="nexMemory.refreshMcp">MCP aktualisieren</button></div><p class="hint">Registrierung erfolgt über die VS-Code-MCP-Provider-API; eine aktive Sitzung wird nicht vorgetäuscht.</p>';
+else if(page==='MCP-Server')h='<h2>MCP-Server</h2><div class="field"><label for="mcp-mode">Betriebsmodus</label><select id="mcp-mode" data-setting="nexMemory.mcp.mode"><option value="central" '+((state?.mcpMode||'central')==='central'?'selected':'')+'>Zentraler NexMemory-MCP-Server (empfohlen)</option><option value="separate" '+((state?.mcpMode||'central')==='separate'?'selected':'')+'>Separate Hindsight-MCP-Server</option><option value="disabled" '+((state?.mcpMode||'central')==='disabled'?'selected':'')+'>Deaktiviert</option></select></div><div class="actions" style="margin-top:12px"><button class="btn" data-command="nexMemory.refreshMcp">MCP aktualisieren</button><button class="btn secondary" data-command="nexMemory.checkAgentIntegration">Werkzeugdiagnose</button></div><h3 style="margin-top:16px">Zentrale Werkzeuge</h3><div id="mcp-tool-table"></div>';
 else if(page==='Agentenanweisungen')h='<h2>Agentenanweisungen</h2><div class="card"><h3>Dauerhafte Arbeitsweise</h3><p>Vor komplexen Aufgaben relevante Erinnerungen abrufen. Globale und projektspezifische Regeln berücksichtigen. Nach abgeschlossenen Änderungen neue dauerhafte Erkenntnisse speichern.</p></div>';
 else if(page==='Automatisierung')h='<h2>Automatisierung</h2>'+boolRow('Projekte automatisch erkennen','nexMemory.autoInitialize',state?.autoInitialize??true)+boolRow('Speicherbanken automatisch erstellen','nexMemory.autoCreateBank',state?.autoCreateBank??true)+boolRow('MCP automatisch registrieren','nexMemory.autoRegisterMcp',state?.autoRegisterMcp??true);
 else if(page==='Automatisierung Allgemein')h='<h2>Gedächtnisautomatisierung</h2>'+boolRow('Automatisierung aktivieren','nexMemory.automation.hooks.enabled',state?.hooksEnabled??true)+'<p class="hint">User-weite Copilot-Hooks werden nur für unterstützte Ereignisse installiert. Keine Zugangsdaten werden in Hook-Dateien gespeichert.</p>';
@@ -262,7 +277,7 @@ else if(page==='Cache und Synchronisierung')h='<h2>Cache und Synchronisierung</h
 else if(page==='Sicherheit')h='<h2>Sicherheit</h2>'+boolRow('Workspace Trust erforderlich','nexMemory.security.requireWorkspaceTrust',state?.requireTrust??true)+boolRow('Geheimnisschutz','nexMemory.security.secretProtection',true)+'<p class="hint">API-Keys werden ausschließlich in SecretStorage gespeichert.</p>';
 else if(page==='Diagnose')h='<h2>Diagnose</h2><div class="actions"><button class="btn" data-command="nexMemory.runDiagnostics">Diagnose ausführen</button><button class="btn secondary" data-command="nexMemory.openLog">Protokoll öffnen</button></div>';
 else if(page==='Erweitert')h='<h2>Erweitert</h2>'+boolRow('Benachrichtigungen','nexMemory.notifications.enabled',true)+'<div class="form-grid">'+field('Verbindungs-Timeout','nexMemory.connection.timeout','15000',{type:'number'})+field('Wiederholungsversuche','nexMemory.connection.maxRetries','3',{type:'number'})+'</div>';
-else h='<h2>Über NexMemory</h2><div class="card"><h3>Version 0.3.6</h3><p>Unabhängige VS-Code-Erweiterung für projektbezogene Hindsight-Speicherbanken.</p></div>';
+else h='<h2>Über NexMemory</h2><div class="card"><h3>Version 0.3.7</h3><p>Unabhängige VS-Code-Erweiterung für projektbezogene Hindsight-Speicherbanken.</p></div>';
 document.getElementById('main').innerHTML='<section class="page active">'+h+'</section>';
 bindPage();
 if(page==='Dashboard'&&state)fillDashboard();
@@ -272,6 +287,7 @@ if(page==='Missionen und Direktiven')loadMission();
 if(page==='Aktivitätsprotokoll')fillActivity();
 if(page==='Cache und Synchronisierung')fillCache();
 if(page==='Agentenintegration')fillAgentIntegration();
+if(page==='MCP-Server')fillMcpTools();
 }
 function connectionPage(){const p=profiles[0]||{id:'default',name:'Standard',serverUrl:'',apiBasePath:'/v1/default',mcpBasePath:'/mcp',authMethod:'none',timeout:15000,maxRetries:3,enabled:true};return '<h2>Hindsight-Server</h2><div class="form-grid">'+field('Profilname','profile-name',p.name)+'<div></div>'+field('Server-URL','profile-url',p.serverUrl,{hint:'Zum Beispiel http://hindsight:8888'})+field('API-Basispfad','profile-api',p.apiBasePath,{hint:'/v1/default'})+field('MCP-Basispfad','profile-mcp',p.mcpBasePath,{hint:'/mcp'})+field('Timeout (ms)','profile-timeout',p.timeout,{type:'number'})+field('Wiederholungsversuche','profile-retries',p.maxRetries,{type:'number'})+'<div class="field"><label for="profile-auth">Authentifizierung</label><select id="profile-auth"><option value="none" '+(p.authMethod==='none'?'selected':'')+'>Keine Authentifizierung</option><option value="bearer" '+(p.authMethod==='bearer'?'selected':'')+'>Bearer Token</option><option value="api-key" '+(p.authMethod==='api-key'?'selected':'')+'>API-Key Header</option><option value="custom" '+(p.authMethod==='custom'?'selected':'')+'>Benutzerdefinierter Header</option></select></div>'+field('Name des benutzerdefinierten Headers','profile-header',p.customHeaderName||'','')+'</div><div class="actions" style="margin-top:14px"><button class="btn" id="set-key">API-Key hinterlegen</button><button class="btn secondary" id="remove-key">API-Key entfernen</button><button class="btn" id="test-profile">Verbindung testen</button><button class="btn" id="save-profile">Als Profil speichern</button></div><div id="connection-result" class="hint"></div>'}
 function globalPage(){return '<h2>Globales Gedächtnis</h2>'+boolRow('Globales Gedächtnis aktivieren','nexMemory.globalMemory.enabled',state?.globalEnabled??true)+boolRow('Konfiguration vor unbeabsichtigten Änderungen schützen','nexMemory.globalMemory.protected',state?.globalProtected??true)+field('Speicherbank-ID','nexMemory.globalMemory.bankId',state?.globalBankId||'global',{hint:'Standard: global'})+'<p class="hint">Schreibzugriffe auf diese Bank erfordern eine ausdrückliche Bestätigung und werden immer explizit protokolliert.</p>'+'<div class="actions" style="margin-top:14px"><button class="btn" id="load-banks">Speicherbanken laden</button><select id="global-bank"></select></div>'}
@@ -292,6 +308,7 @@ function loadBanks(){vscode.postMessage({type:'listBanks'})}
 function loadMission(){document.getElementById('mission-editor').innerHTML=missionEditor('retain_mission');bindMission('retain_mission')}
 function bindMission(mission){if(mission==='directives')return;const text=document.getElementById('mission-text');if(text)text.oninput=()=>{dirty=true;updateDirty();document.getElementById('mission-count').textContent=text.value.length+' Zeichen'};const selectedBank=()=>document.getElementById('mission-bank')?.value||'';const load=document.getElementById('load-mission');if(load)load.onclick=()=>{const bank=selectedBank();if(!bank){vscode.postMessage({type:'notice',text:'Keine gültige Ziel-Speicherbank ausgewählt.',level:'error'});return}vscode.postMessage({type:'loadMission',bankId:bank,mission});};const save=document.getElementById('save-mission');if(save)save.onclick=()=>{const bank=selectedBank();if(!bank){vscode.postMessage({type:'notice',text:'Keine gültige Ziel-Speicherbank ausgewählt.',level:'error'});return}vscode.postMessage({type:'saveMission',bankId:bank,mission,value:text.value})};const def=document.getElementById('default-mission');if(def)def.onclick=()=>{const templates={retain_mission:'Extrahiere langfristig relevantes Wissen über den Benutzer, seine Arbeitsweisen, technischen Präferenzen, Infrastruktur, Entwicklungsrichtlinien, Sicherheitsanforderungen, Architekturentscheidungen und wiederverwendbare Problemlösungen. Unterscheide bestätigte Fakten, verbindliche Anweisungen und Annahmen. Ignoriere temporäre Aufgaben, irrelevante Inhalte und sensible Zugangsdaten.',observations_mission:'Analysiere gespeicherte Fakten, erkenne langfristige Muster und konsolidierte Zusammenhänge. Erkenne widersprüchliche und veraltete Erkenntnisse. Leite keine allgemeinen Regeln aus einzelnen Ereignissen ab. Formuliere Beobachtungen auf Deutsch.',reflect_mission:'Nutze vorhandenes Wissen für präzise, praxisorientierte und aktuelle Antworten. Berücksichtige Benutzerpräferenzen, Infrastruktur, Sicherheitsrichtlinien und Architekturentscheidungen. Erkenne Widersprüche und erfinde keine fehlenden Informationen.'};text.value=templates[mission];text.oninput();}}
 function fillCache(){const c=state?.cache||{};const status=document.getElementById('cache-status');if(status)status.textContent=c.status+(c.lastSyncAt?' · letzte Synchronisierung '+escapeHtml(c.lastSyncAt):'');const stats=document.getElementById('cache-stats');if(stats)stats.innerHTML=card('Cachegröße',(c.sizeBytes||0)+' Bytes')+card('Speicherbanken',String(c.bankCount||0))+card('Missionen',String(c.missionCount||0))+card('Direktiven',String(c.directiveCount||0))+card('Entwürfe',String(c.draftCount||0))+card('Speicherort',c.root||'Nicht persistent');const sync=document.getElementById('sync-now');if(sync)sync.onclick=()=>vscode.postMessage({type:'syncCache'});const project=document.getElementById('clear-project-cache');if(project)project.onclick=()=>vscode.postMessage({type:'clearCache',scope:'project',bankId:state?.projects?.[0]?.bankId});const global=document.getElementById('clear-global-cache');if(global)global.onclick=()=>vscode.postMessage({type:'clearCache',scope:'global'});const all=document.getElementById('clear-all-cache');if(all)all.onclick=()=>vscode.postMessage({type:'clearCache',scope:'all'})}
+function fillMcpTools(){const table=document.getElementById('mcp-tool-table');if(table)table.innerHTML='<table><thead><tr><th>Werkzeug</th><th>Aktiv</th><th>Registrierung</th><th>Zielbank</th><th>Letzter Aufruf</th><th>Erfolg</th><th>Fehler</th></tr></thead><tbody>'+((state?.centralToolDiagnostics||[]).map(tool=>'<tr><td>'+escapeHtml(tool.name)+'</td><td><input type="checkbox" data-setting="nexMemory.mcp.tools.'+escapeHtml(tool.name)+'" '+(tool.enabled?'checked':'')+'></td><td>'+escapeHtml(tool.registration)+'</td><td>'+escapeHtml(tool.bankId||'—')+'</td><td>'+escapeHtml(tool.lastCall||'—')+'</td><td>'+escapeHtml(String(tool.successCount))+'</td><td>'+escapeHtml(tool.lastError||String(tool.failureCount))+'</td></tr>').join('')||'<tr><td colspan="7">Keine Diagnosedaten</td></tr>')+'</tbody></table>';document.querySelectorAll('#mcp-tool-table [data-setting]').forEach(input=>input.onchange=()=>vscode.postMessage({type:'setSetting',key:input.dataset.setting,value:input.checked}))}
 function fillAgentIntegration(){const text=document.getElementById('agent-instruction');if(text)text.value=state?.agentInstruction||'';const save=document.getElementById('save-agent-instruction');if(save)save.onclick=()=>vscode.postMessage({type:'saveAgentInstruction',value:text?.value||''});const reset=document.getElementById('reset-agent-instruction');if(reset)reset.onclick=()=>vscode.postMessage({type:'resetAgentInstruction'})}
 function fillActivity(){const rows=document.getElementById('activity-rows');if(rows)rows.innerHTML=(state?.activity||[]).map(a=>'<tr><td>'+escapeHtml(a.timestamp)+'</td><td>'+escapeHtml(a.event)+'</td><td>'+escapeHtml(a.bankId||'—')+'</td><td>'+escapeHtml(a.operation)+'</td><td>'+escapeHtml(a.success?'Erfolg':'Fehler')+(a.cacheHit?' · Cache':'')+'</td><td>'+escapeHtml(a.responseMs!=null?a.responseMs+' ms':'—')+'</td></tr>').join('')||'<tr><td colspan="6">Keine Aktivität vorhanden</td></tr>';const clear=document.getElementById('clear-activity');if(clear)clear.onclick=()=>vscode.postMessage({type:'command',command:'nexMemory.clearActivity'})}
 function fillDashboard(){const d=document.getElementById('dashboard');d.innerHTML=card('Ausführungsumgebung',state.environment)+card('Remote-Hostname',state.remoteHost)+card('Workspace Trust',state.workspaceTrust?'Vertraut':'Nicht vertraut')+card('Globale Bank',state.globalBankId)+card('Aktives Projekt',state.projects?.[0]?.name||'Kein Workspace')+card('Projektbank',state.projects?.[0]?.bankId||'Nicht zugeordnet')}

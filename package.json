@@ -2,7 +2,7 @@
   "name": "nexmemory",
   "displayName": "NexMemory",
   "description": "Projektbezogene KI-Erinnerungen mit einem zentralen Hindsight-Server",
-  "version": "0.3.6",
+  "version": "0.3.7",
   "publisher": "nexsuite",
   "license": "MIT",
   "extensionKind": [
@@ -450,6 +450,76 @@
           "scope": "window",
           "description": "Offline-Modus aktivieren"
         },
+        "nexMemory.mcp.mode": {
+          "type": "string",
+          "enum": [
+            "central",
+            "separate",
+            "disabled"
+          ],
+          "enumDescriptions": [
+            "Zentraler NexMemory MCP-Server",
+            "Separate Hindsight-MCP-Server",
+            "MCP-Integration deaktiviert"
+          ],
+          "default": "central",
+          "scope": "window",
+          "description": "MCP-Betriebsmodus"
+        },
+        "nexMemory.mcp.tools.recall_global": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Werkzeug recall_global aktivieren"
+        },
+        "nexMemory.mcp.tools.recall_project": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Werkzeug recall_project aktivieren"
+        },
+        "nexMemory.mcp.tools.recall_all": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Werkzeug recall_all aktivieren"
+        },
+        "nexMemory.mcp.tools.retain_global": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Werkzeug retain_global aktivieren"
+        },
+        "nexMemory.mcp.tools.retain_project": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Werkzeug retain_project aktivieren"
+        },
+        "nexMemory.mcp.tools.retain_auto": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Werkzeug retain_auto aktivieren"
+        },
+        "nexMemory.mcp.tools.reflect_global": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Werkzeug reflect_global aktivieren"
+        },
+        "nexMemory.mcp.tools.reflect_project": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Werkzeug reflect_project aktivieren"
+        },
+        "nexMemory.mcp.tools.memory_status": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Werkzeug memory_status aktivieren"
+        },
         "nexMemory.agentIntegration.enabled": {
           "type": "boolean",
           "default": true,
@@ -502,5 +572,9 @@
     "@vscode/vsce": "^3.7.0",
     "esbuild": "^0.28.0",
     "typescript": "^5.9.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
   }
 }

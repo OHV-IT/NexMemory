@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.7
+
+- Zentraler lokaler MCP-HTTP-Server über das offizielle MCP TypeScript SDK.
+- Doppelte Hindsight-MCP-Serverregistrierungen werden im zentralen Modus ersetzt.
+- Neue eindeutige Werkzeuge: `recall_global`, `recall_project`, `recall_all`, `retain_global`, `retain_project`, `retain_auto`, `reflect_global`, `reflect_project`, `memory_status`.
+- MCP-Betriebsmodus und individuelle Werkzeugschalter in der Einstellungsoberfläche.
+- Werkzeugdiagnose mit Zielbank, Registrierungsstatus, Erfolgs-/Fehlerzählern und letztem Aufruf.
+
 ## 0.3.6
 
 - Recall-Budget zentral auf OSS-Enum `low | mid | high` korrigiert; numerische Werte werden auf `mid` migriert.
