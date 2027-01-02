@@ -12,6 +12,8 @@ test('Erweiterungsmanifest enthält Extension-ID und Startversion', () => {
 test('Marketplace-Metadaten sind vollständig', () => {
   const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
   assert.equal(pkg.author.name, 'Ronny Grobel');
+  assert.equal(pkg.icon, 'nexmemory-extension-icon.png');
+  assert.ok(fs.statSync(pkg.icon).isFile());
   assert.equal(pkg.license, 'MIT');
   assert.equal(pkg.repository.type, 'git');
   assert.equal(pkg.repository.url, 'https://github.com/OHV-IT/NexMemory.git');

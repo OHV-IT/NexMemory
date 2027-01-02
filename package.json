@@ -27,6 +27,7 @@
     "project memory",
     "knowledge"
   ],
+  "icon": "nexmemory-extension-icon.png",
   "galleryBanner": {
     "color": "#181818",
     "theme": "dark"
