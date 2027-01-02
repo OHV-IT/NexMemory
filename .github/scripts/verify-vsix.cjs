@@ -11,6 +11,7 @@ const allowed = new Set([
   'extension/package.json',
   'extension/readme.md',
   'extension/changelog.md',
+  'extension/nexmemory-extension-icon.png',
   'extension/LICENSE.txt',
   'extension/dist/extension.js',
   'extension/dist/nexmemory-mcp-bridge.cjs'

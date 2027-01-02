@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.16
+
+- Neues NexMemory-Logo mit Cobalt-, Azure- und Cyan-Farbverlauf als Marketplace- und Extension-Symbol integriert.
+- Regressionstest stellt sicher, dass das referenzierte Marketplace-Icon im Paket vorhanden ist.
+
 ## 0.3.15
 
 - Hindsight-API-Prüfung verwendet die Version-Abfrage am Server-Root `/version` statt unter `/v1/default/version`.
