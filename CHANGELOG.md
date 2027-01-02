@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.10
+
+- Native VS-Code-Sprachmodellwerkzeuge für alle neun NexMemory-Funktionen ergänzen.
+- MCP-Server bleibt als zusätzlicher zentraler Weg aktiv; Werkzeuge erscheinen unabhängig von MCP-Inventarstatus.
+- Veraltete Hook-Dateien beim Start entfernen und automatische Hook-Wiederanlage stoppen.
+
 ## 0.3.9
 
 - Hindsight-Version wird korrekt über `/version` abgefragt; `/v1/default/version` wird nicht mehr verwendet.

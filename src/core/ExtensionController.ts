@@ -56,6 +56,7 @@ export class ExtensionController {
   private syncTimer: ReturnType<typeof setInterval> | undefined;
   private cacheOffline = false;
   private centralMcpServer: CentralMcpServer | undefined;
+  private readonly lmToolDisposables: vscode.Disposable[] = [];
   private readonly centralToolStats = new Map<string, {
     bankId?: string;
     lastCall?: string;
@@ -122,6 +123,7 @@ export class ExtensionController {
     this.watchGit();
     this.statusBar.setState(this.configuration.get<boolean>('enabled', true) ? 'Verbinde' : 'Deaktiviert', this.configuration.get<boolean>('enabled', true) ? 'sync~spin' : 'circle-slash');
     await this.registerMcp();
+    this.registerLanguageModelTools();
     await this.initialize();
     if (this.configuration.get<boolean>('agentInstructions.enabled', true)) {
       this.hookInstaller.installInstruction(
@@ -392,6 +394,152 @@ export class ExtensionController {
   private client(): HindsightClient | undefined {
     const profile = this.activeProfile();
     return profile ? new HindsightClient(profile, this.secrets, this.logger) : undefined;
+  }
+
+  private recordLmTool(name: string, bankId: string | undefined, success: boolean, error?: string, data?: unknown): void {
+    const current = this.centralToolStats.get(name) ?? { successCount: 0, failureCount: 0 };
+    current.bankId = bankId;
+    current.lastCall = new Date().toISOString();
+    current.lastError = success ? undefined : error;
+    if (success) current.successCount++;
+    else current.failureCount++;
+    this.centralToolStats.set(name, current);
+    let found: number | undefined;
+    if (data && typeof data === 'object') {
+      const results = (data as { results?: unknown }).results;
+      if (Array.isArray(results)) found = results.length;
+    }
+    this.activity.add({
+      timestamp: current.lastCall,
+      event: 'language-model-tool',
+      bankId: bankId ?? '',
+      operation: name.startsWith('retain') ? 'retain' : name.startsWith('reflect') ? 'reflect' : 'recall',
+      found,
+      success,
+      error
+    });
+  }
+
+  private registerLanguageModelTools(): void {
+    for (const tool of this.lmToolDisposables) tool.dispose();
+    this.lmToolDisposables.length = 0;
+
+    const register = <T>(name: string, description: string, invoke: (input: T) => Promise<unknown>, prepare?: (input: T) => { invocationMessage?: string; confirmationMessages?: { title: string; message: string } }) => {
+      if (!this.configuration.get<boolean>(`mcp.tools.${name}`, true)) return;
+      const disposable = vscode.lm.registerTool<T>(name, {
+        invoke: async (options) => {
+          const data = await invoke(options.input);
+          return new vscode.LanguageModelToolResult([
+            new vscode.LanguageModelTextPart(typeof data === 'string' ? data : JSON.stringify(data))
+          ]);
+        },
+        prepareInvocation: prepare ? options => prepare(options.input) : undefined
+      });
+      this.lmToolDisposables.push(disposable);
+      this.disposables.push(disposable);
+    };
+
+    const targets = () => ({
+      globalBankId: this.configuration.get<string>('globalMemory.bankId', 'global'),
+      projectBankId: this.projects[0]?.bankId
+    });
+
+    register<{ query: string; budget?: 'low' | 'mid' | 'high'; max_tokens?: number }>('recall_global', 'Globale NexMemory-Erinnerungen abrufen', async input => {
+      const bankId = targets().globalBankId;
+      if (!bankId) throw new Error('Keine globale Speicherbank konfiguriert');
+      const result = await this.client()?.recall(bankId, input.query, normalizeRecallBudget(input.budget), input.max_tokens ?? 4096);
+      this.recordLmTool('recall_global', bankId, Boolean(result?.ok), result?.error, result?.data);
+      if (!result?.ok) throw new Error(result?.error ?? 'Recall fehlgeschlagen');
+      return { bank: 'global', bankId, results: result.data };
+    });
+
+    register<{ query: string; budget?: 'low' | 'mid' | 'high'; max_tokens?: number }>('recall_project', 'Projekt-NexMemory-Erinnerungen abrufen', async input => {
+      const bankId = targets().projectBankId;
+      if (!bankId) throw new Error('Keine aktive Projektspeicherbank');
+      const result = await this.client()?.recall(bankId, input.query, normalizeRecallBudget(input.budget), input.max_tokens ?? 4096);
+      this.recordLmTool('recall_project', bankId, Boolean(result?.ok), result?.error, result?.data);
+      if (!result?.ok) throw new Error(result?.error ?? 'Recall fehlgeschlagen');
+      return { bank: 'project', bankId, results: result.data };
+    });
+
+    register<{ query: string; budget?: 'low' | 'mid' | 'high'; max_tokens?: number }>('recall_all', 'Globale und projektbezogene NexMemory-Erinnerungen abrufen', async input => {
+      const bankTargets = targets();
+      const responses: unknown[] = [];
+      if (bankTargets.globalBankId) {
+        const global = await this.client()?.recall(bankTargets.globalBankId, input.query, normalizeRecallBudget(input.budget), input.max_tokens ?? 4096);
+        this.recordLmTool('recall_all', bankTargets.globalBankId, Boolean(global?.ok), global?.error, global?.data);
+        responses.push({ source: 'global', bankId: bankTargets.globalBankId, ok: global?.ok, results: global?.data, error: global?.error });
+      }
+      if (bankTargets.projectBankId && bankTargets.projectBankId !== bankTargets.globalBankId) {
+        const project = await this.client()?.recall(bankTargets.projectBankId, input.query, normalizeRecallBudget(input.budget), input.max_tokens ?? 4096);
+        this.recordLmTool('recall_all', bankTargets.projectBankId, Boolean(project?.ok), project?.error, project?.data);
+        responses.push({ source: 'project', bankId: bankTargets.projectBankId, ok: project?.ok, results: project?.data, error: project?.error });
+      }
+      if (!responses.length) throw new Error('Weder globale noch Projekt-Speicherbank ist zugeordnet');
+      return { banks: responses };
+    });
+
+    register<{ text: string; tags?: string[] }>('retain_global', 'In globale NexMemory-Speicherbank speichern', async input => {
+      const bankId = targets().globalBankId;
+      if (!bankId) throw new Error('Keine globale Speicherbank konfiguriert');
+      const result = await this.client()?.retain(bankId, input.text, input.tags);
+      this.recordLmTool('retain_global', bankId, Boolean(result?.ok), result?.error);
+      if (!result?.ok) throw new Error(result?.error ?? 'Retain fehlgeschlagen');
+      return { stored: true, bank: 'global', bankId };
+    }, () => ({ invocationMessage: 'Die globale NexMemory-Speicherbank wird beschrieben.', confirmationMessages: { title: 'Globale Speicherbank ändern', message: 'Diese Änderung betrifft alle angebundenen Projekte. Fortfahren?' } }));
+
+    register<{ text: string; tags?: string[] }>('retain_project', 'In Projekt-NexMemory-Speicherbank speichern', async input => {
+      const bankTargets = targets();
+      const bankId = bankTargets.projectBankId;
+      if (!bankId) throw new Error('Keine aktive Projektspeicherbank');
+      if (bankId === bankTargets.globalBankId) throw new Error('Projektbank entspricht der globalen Speicherbank');
+      const result = await this.client()?.retain(bankId, input.text, input.tags);
+      this.recordLmTool('retain_project', bankId, Boolean(result?.ok), result?.error);
+      if (!result?.ok) throw new Error(result?.error ?? 'Retain fehlgeschlagen');
+      return { stored: true, bank: 'project', bankId };
+    });
+
+    register<{ text: string; tags?: string[] }>('retain_auto', 'Automatisch in NexMemory-Speicherbanken speichern', async input => {
+      const bankTargets = targets();
+      const lower = input.text.toLowerCase();
+      const project = /projekt|architektur|datei|src\/|bug|fehler|migration|test|nexmemory|nexcook/.test(lower);
+      const global = /präferenz|regel|kommunikation|infrastruktur|sicherheit|projektübergreifend|standard/.test(lower);
+      const destinations = project && global ? ['global', 'project'] : global ? ['global'] : ['project'];
+      const stored: unknown[] = [];
+      for (const destination of destinations) {
+        const bankId = destination === 'global' ? bankTargets.globalBankId : bankTargets.projectBankId;
+        if (!bankId || (destination === 'project' && bankId === bankTargets.globalBankId)) continue;
+        const result = await this.client()?.retain(bankId, input.text, input.tags);
+        this.recordLmTool('retain_auto', bankId, Boolean(result?.ok), result?.error);
+        if (result?.ok) stored.push({ bank: destination, bankId });
+      }
+      if (!stored.length) throw new Error('Keine gültige Ziel-Speicherbank');
+      return { stored: true, destinations: stored };
+    }, () => ({ invocationMessage: 'NexMemory klassifiziert und speichert die Information.', confirmationMessages: { title: 'Information speichern', message: 'Die klassifizierte Information wird in die betroffenen Speicherbanken geschrieben.' } }));
+
+    register<{ query: string; budget?: 'low' | 'mid' | 'high'; max_tokens?: number }>('reflect_global', 'Globale NexMemory-Reflexion', async input => {
+      const bankId = targets().globalBankId;
+      if (!bankId) throw new Error('Keine globale Speicherbank');
+      const result = await this.client()?.reflect(bankId, input.query, normalizeRecallBudget(input.budget), input.max_tokens ?? 4096);
+      this.recordLmTool('reflect_global', bankId, Boolean(result?.ok), result?.error);
+      if (!result?.ok) throw new Error(result?.error ?? 'Reflect fehlgeschlagen');
+      return { bank: 'global', bankId, reflect: result.data };
+    });
+
+    register<{ query: string; budget?: 'low' | 'mid' | 'high'; max_tokens?: number }>('reflect_project', 'Projekt-NexMemory-Reflexion', async input => {
+      const bankId = targets().projectBankId;
+      if (!bankId) throw new Error('Keine aktive Projektspeicherbank');
+      const result = await this.client()?.reflect(bankId, input.query, normalizeRecallBudget(input.budget), input.max_tokens ?? 4096);
+      this.recordLmTool('reflect_project', bankId, Boolean(result?.ok), result?.error);
+      if (!result?.ok) throw new Error(result?.error ?? 'Reflect fehlgeschlagen');
+      return { bank: 'project', bankId, reflect: result.data };
+    });
+
+    register<Record<string, never>>('memory_status', 'NexMemory-Status', async () => {
+      const bankTargets = targets();
+      this.recordLmTool('memory_status', bankTargets.projectBankId ?? bankTargets.globalBankId, true);
+      return { status: 'configured', globalBankId: bankTargets.globalBankId ?? null, projectBankId: bankTargets.projectBankId ?? null };
+    });
   }
 
   async registerMcp(): Promise<void> {

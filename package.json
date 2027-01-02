@@ -2,7 +2,7 @@
   "name": "nexmemory",
   "displayName": "NexMemory",
   "description": "Projektbezogene KI-Erinnerungen mit einem zentralen Hindsight-Server",
-  "version": "0.3.9",
+  "version": "0.3.10",
   "publisher": "nexsuite",
   "license": "MIT",
   "extensionKind": [
@@ -20,6 +20,89 @@
   ],
   "main": "./dist/extension.js",
   "contributes": {
+    "languageModelTools": [
+      {
+        "name": "recall_global",
+        "toolReferenceName": "recallGlobal",
+        "canBeReferencedInPrompt": true,
+        "tags": ["nexmemory", "memory", "recall"],
+        "displayName": "Globale NexMemory-Erinnerungen",
+        "modelDescription": "Durchsucht ausschließlich die globale NexMemory-Speicherbank. Das Werkzeug nimmt keine Bank-ID entgegen.",
+        "inputSchema": { "type": "object", "properties": { "query": { "type": "string", "description": "Suchanfrage" }, "budget": { "type": "string", "enum": ["low", "mid", "high"] }, "max_tokens": { "type": "integer", "minimum": 1 } }, "required": ["query"] }
+      },
+      {
+        "name": "recall_project",
+        "toolReferenceName": "recallProject",
+        "canBeReferencedInPrompt": true,
+        "tags": ["nexmemory", "memory", "recall"],
+        "displayName": "Projekt-NexMemory-Erinnerungen",
+        "modelDescription": "Durchsucht ausschließlich die aktive Projektspeicherbank.",
+        "inputSchema": { "type": "object", "properties": { "query": { "type": "string" }, "budget": { "type": "string", "enum": ["low", "mid", "high"] }, "max_tokens": { "type": "integer", "minimum": 1 } }, "required": ["query"] }
+      },
+      {
+        "name": "recall_all",
+        "toolReferenceName": "recallAll",
+        "canBeReferencedInPrompt": true,
+        "tags": ["nexmemory", "memory", "recall"],
+        "displayName": "Alle NexMemory-Erinnerungen",
+        "modelDescription": "Durchsucht globale und projektspezifische Speicherbanken getrennt und kennzeichnet die Herkunft.",
+        "inputSchema": { "type": "object", "properties": { "query": { "type": "string" }, "budget": { "type": "string", "enum": ["low", "mid", "high"] }, "max_tokens": { "type": "integer", "minimum": 1 } }, "required": ["query"] }
+      },
+      {
+        "name": "retain_global",
+        "toolReferenceName": "retainGlobal",
+        "canBeReferencedInPrompt": true,
+        "tags": ["nexmemory", "memory", "retain"],
+        "displayName": "In globale NexMemory-Speicherbank speichern",
+        "modelDescription": "Speichert dauerhaft ausschließlich in der globalen Speicherbank.",
+        "inputSchema": { "type": "object", "properties": { "text": { "type": "string" }, "tags": { "type": "array", "items": { "type": "string" } } }, "required": ["text"] }
+      },
+      {
+        "name": "retain_project",
+        "toolReferenceName": "retainProject",
+        "canBeReferencedInPrompt": true,
+        "tags": ["nexmemory", "memory", "retain"],
+        "displayName": "In Projekt-NexMemory-Speicherbank speichern",
+        "modelDescription": "Speichert dauerhaft ausschließlich in der aktiven Projektspeicherbank.",
+        "inputSchema": { "type": "object", "properties": { "text": { "type": "string" }, "tags": { "type": "array", "items": { "type": "string" } } }, "required": ["text"] }
+      },
+      {
+        "name": "retain_auto",
+        "toolReferenceName": "retainAuto",
+        "canBeReferencedInPrompt": true,
+        "tags": ["nexmemory", "memory", "retain"],
+        "displayName": "NexMemory-Automatische Klassifizierung",
+        "modelDescription": "Klassifiziert projektbezogene oder projektübergreifende Informationen und speichert sie in die passenden Speicherbanken.",
+        "inputSchema": { "type": "object", "properties": { "text": { "type": "string" }, "tags": { "type": "array", "items": { "type": "string" } } }, "required": ["text"] }
+      },
+      {
+        "name": "reflect_global",
+        "toolReferenceName": "reflectGlobal",
+        "canBeReferencedInPrompt": true,
+        "tags": ["nexmemory", "memory", "reflect"],
+        "displayName": "Globale NexMemory-Reflexion",
+        "modelDescription": "Reflektiert ausschließlich über die globale NexMemory-Speicherbank.",
+        "inputSchema": { "type": "object", "properties": { "query": { "type": "string" }, "budget": { "type": "string", "enum": ["low", "mid", "high"] }, "max_tokens": { "type": "integer", "minimum": 1 } }, "required": ["query"] }
+      },
+      {
+        "name": "reflect_project",
+        "toolReferenceName": "reflectProject",
+        "canBeReferencedInPrompt": true,
+        "tags": ["nexmemory", "memory", "reflect"],
+        "displayName": "Projekt-NexMemory-Reflexion",
+        "modelDescription": "Reflektiert ausschließlich über die aktive Projektspeicherbank.",
+        "inputSchema": { "type": "object", "properties": { "query": { "type": "string" }, "budget": { "type": "string", "enum": ["low", "mid", "high"] }, "max_tokens": { "type": "integer", "minimum": 1 } }, "required": ["query"] }
+      },
+      {
+        "name": "memory_status",
+        "toolReferenceName": "memoryStatus",
+        "canBeReferencedInPrompt": true,
+        "tags": ["nexmemory", "memory", "status"],
+        "displayName": "NexMemory-Status",
+        "modelDescription": "Zeigt die aktive globale und projektbezogene Speicherbank.",
+        "inputSchema": { "type": "object", "properties": {} }
+      }
+    ],
     "mcpServerDefinitionProviders": [
       {
         "id": "nexMemory.mcp",

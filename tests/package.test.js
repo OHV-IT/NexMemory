@@ -56,6 +56,19 @@ test('MCP besitzt zentralen Standardmodus und neun eindeutige Werkzeugschalter',
   }
 });
 
+test('Native LanguageModelTools machen alle neun NexMemory-Werkzeuge sichtbar', () => {
+  const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+  const tools = pkg.contributes.languageModelTools;
+  assert.equal(tools.length, 9);
+  assert.deepEqual(
+    tools.map(tool => tool.name).sort(),
+    [
+      'memory_status', 'recall_all', 'recall_global', 'recall_project',
+      'reflect_global', 'reflect_project', 'retain_auto', 'retain_global', 'retain_project'
+    ]
+  );
+});
+
 test('Alle erforderlichen Hauptbefehle sind registriert', () => {
   const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
   const commands = pkg.contributes.commands.map((entry) => entry.command);
