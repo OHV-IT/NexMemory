@@ -2,7 +2,7 @@
   "name": "nexmemory",
   "displayName": "NexMemory",
   "description": "Project-scoped AI memory for Visual Studio Code with Hindsight, MCP tools and secure memory banks.",
-  "version": "0.3.14",
+  "version": "0.3.15",
   "publisher": "nexsuite",
   "author": {
     "name": "Ronny Grobel",

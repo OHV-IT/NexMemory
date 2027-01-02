@@ -26,6 +26,28 @@ function loadClient() {
   return loaded.exports.HindsightClient;
 }
 
+test('API-Version wird am Root-Endpunkt abgefragt', async () => {
+  const HindsightClient = loadClient();
+  const originalFetch = global.fetch;
+  let urlSeen = '';
+  global.fetch = async (url) => {
+    urlSeen = new URL(url).pathname;
+    return new Response(JSON.stringify({ api_version: '1.4.1' }), { status: 200 });
+  };
+  const client = new HindsightClient(
+    { id: 'test', name: 'Test', serverUrl: 'http://localhost:8888', apiBasePath: '/v1/default', mcpBasePath: '/mcp', authMethod: 'none', timeout: 1000, maxRetries: 0, enabled: true },
+    { get: async () => undefined },
+    { warn() {}, error() {}, debug() {}, trace() {} }
+  );
+  try {
+    const result = await client.getVersion();
+    assert.equal(result.ok, true);
+    assert.equal(urlSeen, '/version');
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
 test('Recall normalisiert numerisches Budget auf mid', async () => {
   const HindsightClient = loadClient();
   let requestBody;

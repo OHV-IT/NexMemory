@@ -51,6 +51,9 @@ export class HindsightClient {
     if (!/^https?:\/\//i.test(this.profile.serverUrl)) {
       return '';
     }
+    if (this.profile.apiBasePath === '') {
+      return `${this.profile.serverUrl.replace(/\/+$/, '')}${path.startsWith('/') ? path : `/${path}`}`;
+    }
     const base = this.profile.apiBasePath.replace(/\/+$/, '') || '/v1/default';
     return `${this.profile.serverUrl.replace(/\/+$/, '')}${base}${path.startsWith('/') ? path : `/${path}`}`;
   }
@@ -178,7 +181,7 @@ export class HindsightClient {
   }
 
   getVersion(): Promise<RequestResult<unknown>> {
-    return this.request<unknown>('/version');
+    return this.requestRoot<unknown>('/version');
   }
 
   getOpenApi(): Promise<RequestResult<unknown>> {

@@ -7575,6 +7575,9 @@ var HindsightClient = class _HindsightClient {
     if (!/^https?:\/\//i.test(this.profile.serverUrl)) {
       return "";
     }
+    if (this.profile.apiBasePath === "") {
+      return `${this.profile.serverUrl.replace(/\/+$/, "")}${path5.startsWith("/") ? path5 : `/${path5}`}`;
+    }
     const base = this.profile.apiBasePath.replace(/\/+$/, "") || "/v1/default";
     return `${this.profile.serverUrl.replace(/\/+$/, "")}${base}${path5.startsWith("/") ? path5 : `/${path5}`}`;
   }
@@ -7698,7 +7701,7 @@ var HindsightClient = class _HindsightClient {
     });
   }
   getVersion() {
-    return this.request("/version");
+    return this.requestRoot("/version");
   }
   getOpenApi() {
     return this.requestRoot("/openapi.json");

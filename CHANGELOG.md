@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.15
+
+- Hindsight-API-Prüfung verwendet die Version-Abfrage am Server-Root `/version` statt unter `/v1/default/version`.
+- Root-Endpunkte werden bei gesetztem API-Basispfad korrekt ohne Präfix gebaut.
+- Live-API-Konformität gegen Hindsight OSS 1.4.1 mit Regressionstest geprüft.
+
 ## 0.3.14
 
 - Projektinitialisierung mit sicherer Zielbankprüfung, Projekt-/Globaltrennung und Duplikatschutz ergänzt.
