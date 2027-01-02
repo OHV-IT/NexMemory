@@ -7542,6 +7542,7 @@ function normalizeMaxTokens(value, fallback = 4096) {
 }
 
 // src/hindsight/HindsightClient.ts
+var import_node_crypto = require("node:crypto");
 var HindsightClient = class _HindsightClient {
   constructor(profile, secrets, logger, apiKeyOverride) {
     this.profile = profile;
@@ -7581,12 +7582,12 @@ var HindsightClient = class _HindsightClient {
     if (!/^https?:\/\//i.test(this.profile.serverUrl)) return "";
     return `${this.profile.serverUrl.replace(/\/+$/, "")}${path4.startsWith("/") ? path4 : `/${path4}`}`;
   }
-  async requestRoot(path4, init = {}) {
+  async requestRoot(path4, init = {}, timeoutMs) {
     const profile = { ...this.profile, apiBasePath: "" };
     const temporary = new _HindsightClient(profile, this.secrets, this.logger, this.apiKeyOverride);
-    return temporary.request(path4, init);
+    return temporary.request(path4, init, timeoutMs);
   }
-  async request(path4, init = {}) {
+  async request(path4, init = {}, timeoutMs) {
     if (!/^https?:\/\//i.test(this.profile.serverUrl)) {
       return { ok: false, error: "Keine g\xFCltige Server-Adresse konfiguriert" };
     }
@@ -7612,7 +7613,7 @@ var HindsightClient = class _HindsightClient {
     let remaining = Math.max(0, this.profile.maxRetries);
     while (true) {
       const controller2 = new AbortController();
-      const timer = setTimeout(() => controller2.abort(), this.profile.timeout);
+      const timer = setTimeout(() => controller2.abort(), timeoutMs ?? 3e4);
       try {
         const response = await fetch(url2, { ...init, headers: await this.headers(), signal: controller2.signal });
         clearTimeout(timer);
@@ -7686,7 +7687,15 @@ var HindsightClient = class _HindsightClient {
     return map2[status] ?? `HTTP-Fehler ${status}`;
   }
   test() {
-    return this.listBanks();
+    return this.request("/banks?limit=100&offset=0", {}, 1e4).then((result) => {
+      if (!result.ok) return result;
+      const data = result.data;
+      const page = Array.isArray(data) ? data : data && typeof data === "object" && "banks" in data ? data.banks : void 0;
+      if (!Array.isArray(page) || !page.every((item) => item && typeof item === "object" && "bank_id" in item && typeof item.bank_id === "string")) {
+        return { ok: false, status: result.status, error: "Ung\xFCltige Speicherbankliste vom Server", method: result.method, url: result.url };
+      }
+      return result;
+    });
   }
   getVersion() {
     return this.request("/version");
@@ -7694,11 +7703,21 @@ var HindsightClient = class _HindsightClient {
   getOpenApi() {
     return this.requestRoot("/openapi.json");
   }
+  getOperationStatus(bankId, operationId) {
+    if (!bankId?.trim() || !operationId?.trim()) {
+      return Promise.resolve({ ok: false, error: "Bank oder Operation-ID fehlt" });
+    }
+    return this.request(
+      `/banks/${encodeURIComponent(bankId)}/operations/${encodeURIComponent(operationId)}`,
+      {},
+      15e3
+    );
+  }
   async listBanks() {
     const banks = [];
     const limit = 100;
     for (let offset = 0; offset < 1e5; offset += limit) {
-      const result = await this.request(`/banks?limit=${limit}&offset=${offset}`);
+      const result = await this.request(`/banks?limit=${limit}&offset=${offset}`, {}, 3e4);
       if (!result.ok) return { ok: false, status: result.status, error: result.error };
       const data = result.data;
       const page = Array.isArray(data) ? data : data && typeof data === "object" && "banks" in data ? data.banks : void 0;
@@ -7724,13 +7743,13 @@ var HindsightClient = class _HindsightClient {
     return this.request(`/banks/${encodeURIComponent(bankId)}`);
   }
   getBankConfig(bankId) {
-    return this.request(`/banks/${encodeURIComponent(bankId)}/config`);
+    return this.request(`/banks/${encodeURIComponent(bankId)}/config`, {}, 3e4);
   }
   updateBankConfig(bankId, updates) {
     return this.request(`/banks/${encodeURIComponent(bankId)}/config`, {
       method: "PATCH",
       body: JSON.stringify({ updates })
-    });
+    }, 3e4);
   }
   createBank(bankId) {
     return this.request(`/banks/${encodeURIComponent(bankId)}`, {
@@ -7744,19 +7763,27 @@ var HindsightClient = class _HindsightClient {
       body: JSON.stringify(config2)
     });
   }
-  async retain(bankId, text, tags) {
+  async retain(bankId, text, tags, options) {
     if (!bankId?.trim()) return { ok: false, error: "Keine Speicherbank-ID f\xFCr Retain angegeben" };
     if (!text?.trim()) return { ok: false, error: "Retain-Inhalt darf nicht leer sein" };
     const normalizedTags = tags?.map((tag) => tag.trim()).filter(Boolean);
-    return this.request(`/banks/${encodeURIComponent(bankId)}/memories`, {
+    const operationId = options?.operationId ?? (0, import_node_crypto.randomUUID)();
+    const asyncRetain = options?.async ?? true;
+    const result = await this.request(`/banks/${encodeURIComponent(bankId)}/memories`, {
       method: "POST",
       body: JSON.stringify({
         items: [{ content: text.trim(), ...normalizedTags?.length ? { tags: normalizedTags } : {} }],
-        async: false
+        async: asyncRetain,
+        ...asyncRetain ? { operation_id: operationId } : {}
       })
-    });
+    }, options?.timeoutMs ?? 18e4);
+    if (asyncRetain) {
+      const data = result.data;
+      return { ...result, operationId: data?.operation_id ?? data?.operation_ids?.[0] ?? operationId };
+    }
+    return result;
   }
-  async recall(bankId, query, budget = "mid", maxTokens) {
+  async recall(bankId, query, budget = "mid", maxTokens, timeoutMs = 6e4) {
     if (!bankId?.trim()) return { ok: false, error: "Keine Speicherbank-ID f\xFCr Recall angegeben" };
     if (!query?.trim()) return { ok: false, error: "Recall-Query darf nicht leer sein" };
     const normalizedBudget = normalizeRecallBudget(budget);
@@ -7764,9 +7791,9 @@ var HindsightClient = class _HindsightClient {
     return this.request(`/banks/${encodeURIComponent(bankId)}/memories/recall`, {
       method: "POST",
       body: JSON.stringify({ query: query.trim(), budget: normalizedBudget, max_tokens: normalizedMaxTokens })
-    });
+    }, timeoutMs);
   }
-  async reflect(bankId, query, budget = "mid", maxTokens) {
+  async reflect(bankId, query, budget = "mid", maxTokens, timeoutMs = 3e5) {
     if (!bankId?.trim()) return { ok: false, error: "Keine Speicherbank-ID f\xFCr Reflect angegeben" };
     if (!query?.trim()) return { ok: false, error: "Reflect-Query darf nicht leer sein" };
     return this.request(`/banks/${encodeURIComponent(bankId)}/reflect`, {
@@ -7776,7 +7803,7 @@ var HindsightClient = class _HindsightClient {
         budget: normalizeRecallBudget(budget),
         max_tokens: normalizeMaxTokens(maxTokens)
       })
-    });
+    }, timeoutMs);
   }
 };
 
@@ -8137,6 +8164,16 @@ var SettingsPanel = class {
         cacheInterval: this.configuration.get("cache.backgroundIntervalSeconds", 300),
         cacheMaxAge: this.configuration.get("cache.maxAgeDays", 30),
         memoryLanguage: this.configuration.get("memory.language", "de"),
+        timeoutConnectionTest: this.configuration.get("timeout.connectionTest", 1e4),
+        timeoutApi: this.configuration.get("timeout.api", 3e4),
+        timeoutRecall: this.configuration.get("timeout.recall", 6e4),
+        timeoutRetain: this.configuration.get("timeout.retain", 18e4),
+        timeoutReflect: this.configuration.get("timeout.reflect", 3e5),
+        timeoutStatus: this.configuration.get("timeout.status", 15e3),
+        retainAsyncPreferred: this.configuration.get("retain.asyncPreferred", true),
+        retainVerifyAfterTimeout: this.configuration.get("retain.verifyAfterTimeout", true),
+        retainMaxVerificationMs: this.configuration.get("retain.maxVerificationMs", 3e5),
+        retainDuplicateProtection: this.configuration.get("retain.duplicateProtection", true),
         recallBudget: this.configuration.get("recall.budget", "mid"),
         recallMaxTokens: this.configuration.get("recall.maxTokens", 4096),
         agentIntegrationEnabled: this.configuration.get("agentIntegration.enabled", true),
@@ -8202,8 +8239,8 @@ else if(page==='Allgemein')h='<h2>Allgemein</h2>'+boolRow('Erweiterung aktiviert
 else if(page==='Cache und Synchronisierung')h='<h2>Cache und Synchronisierung</h2><div class="card"><h3>Synchronisationsstatus</h3><div id="cache-status">Wird geladen\u2026</div></div><h3 style="margin-top:16px">Allgemein</h3>'+boolRow('Lokalen Cache aktivieren','nexMemory.cache.enabled',state?.cacheEnabled??true)+boolRow('Cache nach Neustart behalten','nexMemory.cache.persist',state?.cachePersist??true)+boolRow('Offline-Modus aktivieren','nexMemory.cache.offlineEnabled',state?.cacheOffline??true)+boolRow('Hintergrundsynchronisierung aktivieren','nexMemory.cache.backgroundSync',state?.cacheBackgroundSync??true)+'<h3>Synchronisierung</h3>'+boolRow('Beim Start aktualisieren','nexMemory.cache.syncOnStart',state?.cacheSyncOnStart??true)+boolRow('Beim Projektwechsel aktualisieren','nexMemory.cache.syncOnProjectChange',state?.cacheSyncOnProjectChange??true)+boolRow('Beim \xD6ffnen der Einstellungen aktualisieren','nexMemory.cache.syncOnSettings',state?.cacheSyncOnSettings??true)+boolRow('Automatische Synchronisierung','nexMemory.cache.autoSync',state?.cacheAutoSync??true)+'<div class="form-grid">'+field('Aktualisierungsintervall (Sekunden)','nexMemory.cache.backgroundIntervalSeconds',state?.cacheInterval||300,{type:'number'})+field('Maximales Cache-Alter (Tage)','nexMemory.cache.maxAgeDays',state?.cacheMaxAge||30,{type:'number'})+'</div><h3 style="margin-top:16px">Speicherinformationen</h3><div class="grid" id="cache-stats"></div><div class="actions" style="margin-top:14px"><button class="btn" id="sync-now">Jetzt synchronisieren</button><button class="btn secondary" id="clear-project-cache">Projektcache leeren</button><button class="btn secondary" id="clear-global-cache">Globalen Cache leeren</button><button class="btn secondary" id="clear-all-cache">Gesamten Cache leeren</button></div>';
 else if(page==='Sicherheit')h='<h2>Sicherheit</h2>'+boolRow('Workspace Trust erforderlich','nexMemory.security.requireWorkspaceTrust',state?.requireTrust??true)+boolRow('Geheimnisschutz','nexMemory.security.secretProtection',true)+'<p class="hint">API-Keys werden ausschlie\xDFlich in SecretStorage gespeichert.</p>';
 else if(page==='Diagnose')h='<h2>Diagnose</h2><div class="actions"><button class="btn" data-command="nexMemory.runDiagnostics">Diagnose ausf\xFChren</button><button class="btn secondary" data-command="nexMemory.openLog">Protokoll \xF6ffnen</button></div>';
-else if(page==='Erweitert')h='<h2>Erweitert</h2>'+boolRow('Benachrichtigungen','nexMemory.notifications.enabled',true)+'<div class="form-grid">'+field('Verbindungs-Timeout','nexMemory.connection.timeout','15000',{type:'number'})+field('Wiederholungsversuche','nexMemory.connection.maxRetries','3',{type:'number'})+'</div>';
-else h='<h2>\xDCber NexMemory</h2><div class="card"><h3>Version 0.3.12</h3><p>'+((state?.memoryLanguage||'de')==='en'?'Standalone VS Code extension for project-scoped Hindsight memory banks.':'Unabh\xE4ngige VS-Code-Erweiterung f\xFCr projektbezogene Hindsight-Speicherbanken.')+'</p></div>';
+else if(page==='Erweitert')h='<h2>Erweitert</h2>'+boolRow('Benachrichtigungen','nexMemory.notifications.enabled',true)+'<h3>Zeit\xFCberschreitungen</h3><div class="form-grid">'+field('Verbindungstest (ms)','nexMemory.timeout.connectionTest',state?.timeoutConnectionTest||10000,{type:'number'})+field('Allgemeiner API-Timeout (ms)','nexMemory.timeout.api',state?.timeoutApi||30000,{type:'number'})+field('Recall-Timeout (ms)','nexMemory.timeout.recall',state?.timeoutRecall||60000,{type:'number'})+field('Retain-Timeout (ms)','nexMemory.timeout.retain',state?.timeoutRetain||180000,{type:'number'})+field('Reflect-Timeout (ms)','nexMemory.timeout.reflect',state?.timeoutReflect||300000,{type:'number'})+field('Statusabfrage-Timeout (ms)','nexMemory.timeout.status',state?.timeoutStatus||15000,{type:'number'})+'</div><h3>Asynchrone Speicherung</h3>'+boolRow('Asynchrone Speicherung bevorzugen','nexMemory.retain.asyncPreferred',state?.retainAsyncPreferred??true)+boolRow('Nach Timeout status pr\xFCfen','nexMemory.retain.verifyAfterTimeout',state?.retainVerifyAfterTimeout??true)+boolRow('Duplikatschutz','nexMemory.retain.duplicateProtection',state?.retainDuplicateProtection??true)+field('Maximale \xDCberpr\xFCfungsdauer (ms)','nexMemory.retain.maxVerificationMs',state?.retainMaxVerificationMs||300000,{type:'number'});
+else h='<h2>\xDCber NexMemory</h2><div class="card"><h3>Version 0.3.13</h3><p>'+((state?.memoryLanguage||'de')==='en'?'Standalone VS Code extension for project-scoped Hindsight memory banks.':'Unabh\xE4ngige VS-Code-Erweiterung f\xFCr projektbezogene Hindsight-Speicherbanken.')+'</p><p><strong>Autor:</strong> Ronny Grobel</p><p><a href="https://www.apex-project.de" target="_blank">https://www.apex-project.de</a></p><p><strong>GitHub:</strong> <a href="https://github.com/OHV-IT/NexMemory" target="_blank">OHV-IT/NexMemory</a></p></div>';
 document.getElementById('main').innerHTML='<section class="page active">'+h+'</section>';
 bindPage();
 if(page==='Dashboard'&&state)fillDashboard();
@@ -8233,7 +8270,7 @@ function loadGlobalBanks(){vscode.postMessage({type:'listBanks'})}
 function loadBanks(){vscode.postMessage({type:'listBanks'})}
 function loadMission(){document.getElementById('mission-editor').innerHTML=missionEditor('retain_mission');bindMission('retain_mission')}
 function bindMission(mission){if(mission==='directives')return;const text=document.getElementById('mission-text');if(text)text.oninput=()=>{dirty=true;updateDirty();document.getElementById('mission-count').textContent=text.value.length+(state?.memoryLanguage==='en'?' characters':' Zeichen')};const selectedBank=()=>document.getElementById('mission-bank')?.value||'';const load=document.getElementById('load-mission');if(load)load.onclick=()=>{const bank=selectedBank();if(!bank){vscode.postMessage({type:'notice',text:state?.memoryLanguage==='en'?'No valid target memory bank selected.':'Keine g\xFCltige Ziel-Speicherbank ausgew\xE4hlt.',level:'error'});return}vscode.postMessage({type:'loadMission',bankId:bank,mission});};const save=document.getElementById('save-mission');if(save)save.onclick=()=>{const bank=selectedBank();if(!bank){vscode.postMessage({type:'notice',text:state?.memoryLanguage==='en'?'No valid target memory bank selected.':'Keine g\xFCltige Ziel-Speicherbank ausgew\xE4hlt.',level:'error'});return}vscode.postMessage({type:'saveMission',bankId:bank,mission,value:text.value})};const def=document.getElementById('default-mission');if(def)def.onclick=()=>{const english=state?.memoryLanguage==='en';const templates=english?{retain_mission:'Extract durable knowledge about the user, working methods, technical preferences, infrastructure, development rules, security requirements, architecture decisions and reusable solutions. Distinguish confirmed facts, binding instructions and assumptions. Ignore temporary tasks, irrelevant content and sensitive credentials.',observations_mission:'Analyze stored facts, recognize durable patterns and consolidated relationships. Detect contradictory or outdated knowledge. Do not derive general rules from isolated events. Formulate observations in English.',reflect_mission:'Use existing knowledge for accurate, practical and current answers. Consider user preferences, infrastructure, security rules and architecture decisions. Detect contradictions and do not invent missing information.'}:{retain_mission:'Extrahiere langfristig relevantes Wissen \xFCber den Benutzer, seine Arbeitsweisen, technischen Pr\xE4ferenzen, Infrastruktur, Entwicklungsrichtlinien, Sicherheitsanforderungen, Architekturentscheidungen und wiederverwendbare Probleml\xF6sungen. Unterscheide best\xE4tigte Fakten, verbindliche Anweisungen und Annahmen. Ignoriere tempor\xE4re Aufgaben, irrelevante Inhalte und sensible Zugangsdaten.',observations_mission:'Analysiere gespeicherte Fakten, erkenne langfristige Muster und konsolidierte Zusammenh\xE4nge. Erkenne widerspr\xFCchliche und veraltete Erkenntnisse. Leite keine allgemeinen Regeln aus einzelnen Ereignissen ab. Formuliere Beobachtungen auf Deutsch.',reflect_mission:'Nutze vorhandenes Wissen f\xFCr pr\xE4zise, praxisorientierte und aktuelle Antworten. Ber\xFCcksichtige Benutzerpr\xE4ferenzen, Infrastruktur, Sicherheitsrichtlinien und Architekturentscheidungen. Erkenne Widerspr\xFCche und erfinde keine fehlenden Informationen.'};text.value=templates[mission];text.oninput();}}
-function fillCache(){const c=state?.cache||{};const status=document.getElementById('cache-status');if(status)status.textContent=c.status+(c.lastSyncAt?' \xB7 letzte Synchronisierung '+escapeHtml(c.lastSyncAt):'');const stats=document.getElementById('cache-stats');if(stats)stats.innerHTML=card('Cachegr\xF6\xDFe',(c.sizeBytes||0)+' Bytes')+card('Speicherbanken',String(c.bankCount||0))+card('Missionen',String(c.missionCount||0))+card('Direktiven',String(c.directiveCount||0))+card('Entw\xFCrfe',String(c.draftCount||0))+card('Speicherort',c.root||'Nicht persistent');const sync=document.getElementById('sync-now');if(sync)sync.onclick=()=>vscode.postMessage({type:'syncCache'});const project=document.getElementById('clear-project-cache');if(project)project.onclick=()=>vscode.postMessage({type:'clearCache',scope:'project',bankId:state?.projects?.[0]?.bankId});const global=document.getElementById('clear-global-cache');if(global)global.onclick=()=>vscode.postMessage({type:'clearCache',scope:'global'});const all=document.getElementById('clear-all-cache');if(all)all.onclick=()=>vscode.postMessage({type:'clearCache',scope:'all'})}
+function fillCache(){const c=state?.cache||{};const status=document.getElementById('cache-status');if(status)status.textContent=c.status+(c.lastSyncAt?' \xB7 letzte Synchronisierung '+escapeHtml(c.lastSyncAt):'');const stats=document.getElementById('cache-stats');if(stats)stats.innerHTML=card('Cachegr\xF6\xDFe',(c.sizeBytes||0)+' Bytes')+card('Speicherbanken',String(c.bankCount||0))+card('Missionen',String(c.missionCount||0))+card('Direktiven',String(c.directiveCount||0))+card('Entw\xFCrfe',String(c.draftCount||0))+card('Ausstehende Speicherungen',String(c.pendingRetainCount||0))+card('Speicherort',c.root||'Nicht persistent');const sync=document.getElementById('sync-now');if(sync)sync.onclick=()=>vscode.postMessage({type:'syncCache'});const project=document.getElementById('clear-project-cache');if(project)project.onclick=()=>vscode.postMessage({type:'clearCache',scope:'project',bankId:state?.projects?.[0]?.bankId});const global=document.getElementById('clear-global-cache');if(global)global.onclick=()=>vscode.postMessage({type:'clearCache',scope:'global'});const all=document.getElementById('clear-all-cache');if(all)all.onclick=()=>vscode.postMessage({type:'clearCache',scope:'all'})}
 function fillMcpTools(){const table=document.getElementById('mcp-tool-table');if(table)table.innerHTML='<table><thead><tr><th>Werkzeug</th><th>Aktiv</th><th>Registrierung</th><th>Zielbank</th><th>Letzter Aufruf</th><th>Erfolg</th><th>Fehler</th></tr></thead><tbody>'+((state?.centralToolDiagnostics||[]).map(tool=>'<tr><td>'+escapeHtml(tool.name)+'</td><td><input type="checkbox" data-setting="nexMemory.mcp.tools.'+escapeHtml(tool.name)+'" '+(tool.enabled?'checked':'')+'></td><td>'+escapeHtml(tool.registration)+'</td><td>'+escapeHtml(tool.bankId||'\u2014')+'</td><td>'+escapeHtml(tool.lastCall||'\u2014')+'</td><td>'+escapeHtml(String(tool.successCount))+'</td><td>'+escapeHtml(tool.lastError||String(tool.failureCount))+'</td></tr>').join('')||'<tr><td colspan="7">Keine Diagnosedaten</td></tr>')+'</tbody></table>';document.querySelectorAll('#mcp-tool-table [data-setting]').forEach(input=>input.onchange=()=>vscode.postMessage({type:'setSetting',key:input.dataset.setting,value:input.checked}))}
 function fillAgentIntegration(){const text=document.getElementById('agent-instruction');if(text)text.value=state?.agentInstruction||'';const save=document.getElementById('save-agent-instruction');if(save)save.onclick=()=>vscode.postMessage({type:'saveAgentInstruction',value:text?.value||''});const reset=document.getElementById('reset-agent-instruction');if(reset)reset.onclick=()=>vscode.postMessage({type:'resetAgentInstruction'})}
 function fillActivity(){const rows=document.getElementById('activity-rows');if(rows)rows.innerHTML=(state?.activity||[]).map(a=>'<tr><td>'+escapeHtml(a.timestamp)+'</td><td>'+escapeHtml(a.event)+'</td><td>'+escapeHtml(a.bankId||'\u2014')+'</td><td>'+escapeHtml(a.operation)+'</td><td>'+escapeHtml(a.success?'Erfolg':'Fehler')+(a.cacheHit?' \xB7 Cache':'')+'</td><td>'+escapeHtml(a.responseMs!=null?a.responseMs+' ms':'\u2014')+'</td></tr>').join('')||'<tr><td colspan="6">Keine Aktivit\xE4t vorhanden</td></tr>';const clear=document.getElementById('clear-activity');if(clear)clear.onclick=()=>vscode.postMessage({type:'command',command:'nexMemory.clearActivity'})}
@@ -8578,16 +8615,17 @@ var CacheService = class {
             schema: 1,
             entries: parsed.entries,
             drafts: parsed.drafts && typeof parsed.drafts === "object" ? parsed.drafts : {},
+            pendingRetains: parsed.pendingRetains && typeof parsed.pendingRetains === "object" ? parsed.pendingRetains : {},
             lastSyncAt: typeof parsed.lastSyncAt === "string" ? parsed.lastSyncAt : void 0
           };
         } else {
-          this.file = { schema: 1, entries: {}, drafts: {} };
+          this.file = { schema: 1, entries: {}, drafts: {}, pendingRetains: {} };
         }
       } catch {
-        this.file = { schema: 1, entries: {}, drafts: {} };
+        this.file = { schema: 1, entries: {}, drafts: {}, pendingRetains: {} };
       }
     }
-    if (!this.file) this.file = { schema: 1, entries: {}, drafts: {} };
+    if (!this.file) this.file = { schema: 1, entries: {}, drafts: {}, pendingRetains: {} };
   }
   key(profileId, server, tenant, bankId, type) {
     return [profileId, this.normalizeServer(server), tenant || "default", bankId || "none", type].join("|");
@@ -8635,6 +8673,42 @@ var CacheService = class {
     delete this.file.drafts[this.key(profileId, server, tenant, bankId, `draft:${mission}`)];
     await this.persist();
   }
+  async setPendingRetain(operation) {
+    await this.load();
+    const key = `${operation.profileId}|${this.normalizeServer(operation.server)}|${operation.tenant}|${operation.bankId}|${operation.operationId}`;
+    this.file.pendingRetains[key] = operation;
+    await this.persist();
+  }
+  async getPendingRetains(profileId, server, bankId) {
+    await this.load();
+    return Object.values(this.file.pendingRetains ?? {}).filter(
+      (operation) => (!profileId || operation.profileId === profileId) && (!server || operation.server === this.normalizeServer(server)) && (!bankId || operation.bankId === bankId)
+    );
+  }
+  async updatePendingRetain(operationId, update) {
+    await this.load();
+    for (const [key, operation] of Object.entries(this.file.pendingRetains ?? {})) {
+      if (operation.operationId === operationId) {
+        this.file.pendingRetains[key] = {
+          ...operation,
+          ...update,
+          updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+        };
+        await this.persist();
+        return;
+      }
+    }
+  }
+  async removePendingRetain(operationId) {
+    await this.load();
+    for (const [key, operation] of Object.entries(this.file.pendingRetains ?? {})) {
+      if (operation.operationId === operationId) {
+        delete this.file.pendingRetains[key];
+        await this.persist();
+        return;
+      }
+    }
+  }
   async inFlightOr(id, work) {
     const existing = this.inFlight.get(id);
     if (existing) return existing;
@@ -8661,6 +8735,7 @@ var CacheService = class {
       missionCount: entries.filter((entry) => entry.type === "missions").length,
       directiveCount: entries.filter((entry) => entry.type === "directives").length,
       draftCount: Object.keys(this.file?.drafts ?? {}).length,
+      pendingRetainCount: Object.keys(this.file?.pendingRetains ?? {}).length,
       lastSyncAt: this.file?.lastSyncAt,
       sizeBytes,
       root: this.root
@@ -8677,7 +8752,12 @@ var CacheService = class {
   }
   async clearAll() {
     await this.load();
-    this.file = { schema: 1, entries: {}, drafts: this.file?.drafts ?? {} };
+    this.file = {
+      schema: 1,
+      entries: {},
+      drafts: this.file?.drafts ?? {},
+      pendingRetains: this.file?.pendingRetains ?? {}
+    };
     await this.persist();
   }
   async clearRebuild() {
@@ -8691,6 +8771,9 @@ var CacheService = class {
     await fs2.promises.rename(temp, this.filePath);
   }
 };
+
+// src/core/ExtensionController.ts
+var import_node_crypto2 = require("node:crypto");
 
 // src/mcp/CentralMcpServer.ts
 var http2 = __toESM(require("node:http"));
@@ -40594,11 +40677,13 @@ var ExtensionController = class {
   cache;
   syncTimer;
   cacheOffline = false;
+  pendingPollTimers = [];
   centralMcpServer;
   lmToolDisposables = [];
   centralToolStats = /* @__PURE__ */ new Map();
   async start() {
     await this.cache.load();
+    this.hookInstaller.remove();
     this.hookInstaller.remove();
     this.hookInstaller.remove();
     await this.configuration.migrateRecallBudget();
@@ -40621,6 +40706,7 @@ var ExtensionController = class {
       );
     }
     this.startCacheSyncTimer();
+    this.startPendingRetainChecks();
     if (this.configuration.get("cache.syncOnStart", true)) await this.syncCache();
   }
   getProfiles() {
@@ -40805,6 +40891,82 @@ var ExtensionController = class {
     }
     await this.cache.clearScope(profile.id, profile.serverUrl, this.configuration.get("globalMemory.bankId", "global"));
   }
+  async recordPendingRetain(bankId, text, result) {
+    const profile = this.activeProfile();
+    if (!profile) return;
+    const operationId = result.operationId;
+    if (!operationId) return;
+    const contentHash = (0, import_node_crypto2.createHash)("sha256").update(text).digest("hex");
+    await this.cache.setPendingRetain({
+      operationId,
+      profileId: profile.id,
+      server: profile.serverUrl,
+      tenant: "default",
+      bankId,
+      contentHash,
+      documentId: `nexmemory-${operationId}`,
+      status: result.ok ? "submitted" : "unknown",
+      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      error: result.error
+    });
+    this.activity.add({
+      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+      event: result.ok ? "retain-accepted" : "retain-timeout-unknown",
+      bankId,
+      operation: "retain",
+      success: result.ok,
+      error: result.error
+    });
+  }
+  startPendingRetainChecks() {
+    for (const timer of this.pendingPollTimers) clearTimeout(timer);
+    this.pendingPollTimers = [];
+    void this.schedulePendingRetainChecks();
+  }
+  async schedulePendingRetainChecks() {
+    const profile = this.activeProfile();
+    if (!profile || !this.configuration.get("retain.verifyAfterTimeout", true)) return;
+    const pending = await this.cache.getPendingRetains(profile.id, profile.serverUrl);
+    for (const operation of pending) {
+      if (!["submitted", "unknown", "pending", "processing"].includes(operation.status)) continue;
+      if (Date.now() - new Date(operation.createdAt).getTime() > this.configuration.get("retain.maxVerificationMs", 3e5)) continue;
+      void this.pollPendingRetain(operation);
+    }
+  }
+  pollPendingRetain(operation) {
+    const delays = [5e3, 15e3, 3e4, 6e4, 12e4];
+    let elapsed = 0;
+    const next = (index) => {
+      if (index >= delays.length) return;
+      elapsed += delays[index] ?? 0;
+      const timer = setTimeout(() => {
+        void this.checkPendingRetain(operation, elapsed).then(() => next(index + 1));
+      }, delays[index]);
+      this.pendingPollTimers.push(timer);
+    };
+    next(0);
+  }
+  async checkPendingRetain(operation, elapsed) {
+    const profile = this.activeProfile();
+    if (!profile) return;
+    if (elapsed > this.configuration.get("retain.maxVerificationMs", 3e5)) return;
+    const client = this.client();
+    if (!client) return;
+    const result = await client.getOperationStatus(operation.bankId, operation.operationId);
+    if (!result.ok || !result.data) {
+      await this.cache.updatePendingRetain(operation.operationId, { status: "unknown", lastCheckedAt: (/* @__PURE__ */ new Date()).toISOString(), error: result.error });
+      return;
+    }
+    const data = result.data;
+    const knownStatuses = ["pending", "processing", "completed", "failed", "cancelled", "not_found"];
+    const status = knownStatuses.includes(data.status) ? data.status : "unknown";
+    await this.cache.updatePendingRetain(operation.operationId, {
+      status,
+      lastCheckedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      error: status === "failed" ? "Hindsight processing failed" : void 0
+    });
+  }
   startCacheSyncTimer() {
     if (this.syncTimer) clearInterval(this.syncTimer);
     if (!this.configuration.get("cache.backgroundSync", true)) return;
@@ -40905,7 +41067,7 @@ var ExtensionController = class {
     register("recall_global", "Globale NexMemory-Erinnerungen abrufen", async (input2) => {
       const bankId = targets().globalBankId;
       if (!bankId) throw new Error("Keine globale Speicherbank konfiguriert");
-      const result = await this.client()?.recall(bankId, input2.query, normalizeRecallBudget(input2.budget), input2.max_tokens ?? 4096);
+      const result = await this.client()?.recall(bankId, input2.query, normalizeRecallBudget(input2.budget), input2.max_tokens ?? 4096, this.configuration.get("timeout.recall", 6e4));
       this.recordLmTool("recall_global", bankId, Boolean(result?.ok), result?.error, result?.data);
       if (!result?.ok) throw new Error(result?.error ?? "Recall fehlgeschlagen");
       return { bank: "global", bankId, results: result.data };
@@ -40913,7 +41075,7 @@ var ExtensionController = class {
     register("recall_project", "Projekt-NexMemory-Erinnerungen abrufen", async (input2) => {
       const bankId = targets().projectBankId;
       if (!bankId) throw new Error("Keine aktive Projektspeicherbank");
-      const result = await this.client()?.recall(bankId, input2.query, normalizeRecallBudget(input2.budget), input2.max_tokens ?? 4096);
+      const result = await this.client()?.recall(bankId, input2.query, normalizeRecallBudget(input2.budget), input2.max_tokens ?? 4096, this.configuration.get("timeout.recall", 6e4));
       this.recordLmTool("recall_project", bankId, Boolean(result?.ok), result?.error, result?.data);
       if (!result?.ok) throw new Error(result?.error ?? "Recall fehlgeschlagen");
       return { bank: "project", bankId, results: result.data };
@@ -40922,12 +41084,12 @@ var ExtensionController = class {
       const bankTargets = targets();
       const responses = [];
       if (bankTargets.globalBankId) {
-        const global2 = await this.client()?.recall(bankTargets.globalBankId, input2.query, normalizeRecallBudget(input2.budget), input2.max_tokens ?? 4096);
+        const global2 = await this.client()?.recall(bankTargets.globalBankId, input2.query, normalizeRecallBudget(input2.budget), input2.max_tokens ?? 4096, this.configuration.get("timeout.recall", 6e4));
         this.recordLmTool("recall_all", bankTargets.globalBankId, Boolean(global2?.ok), global2?.error, global2?.data);
         responses.push({ source: "global", bankId: bankTargets.globalBankId, ok: global2?.ok, results: global2?.data, error: global2?.error });
       }
       if (bankTargets.projectBankId && bankTargets.projectBankId !== bankTargets.globalBankId) {
-        const project = await this.client()?.recall(bankTargets.projectBankId, input2.query, normalizeRecallBudget(input2.budget), input2.max_tokens ?? 4096);
+        const project = await this.client()?.recall(bankTargets.projectBankId, input2.query, normalizeRecallBudget(input2.budget), input2.max_tokens ?? 4096, this.configuration.get("timeout.recall", 6e4));
         this.recordLmTool("recall_all", bankTargets.projectBankId, Boolean(project?.ok), project?.error, project?.data);
         responses.push({ source: "project", bankId: bankTargets.projectBankId, ok: project?.ok, results: project?.data, error: project?.error });
       }
@@ -40937,7 +41099,11 @@ var ExtensionController = class {
     register("retain_global", "In globale NexMemory-Speicherbank speichern", async (input2) => {
       const bankId = targets().globalBankId;
       if (!bankId) throw new Error("Keine globale Speicherbank konfiguriert");
-      const result = await this.client()?.retain(bankId, input2.text, input2.tags);
+      const result = await this.client()?.retain(bankId, input2.text, input2.tags, {
+        async: this.configuration.get("retain.asyncPreferred", true),
+        timeoutMs: this.configuration.get("timeout.retain", 18e4)
+      });
+      if (result) await this.recordPendingRetain(bankId, input2.text, result);
       this.recordLmTool("retain_global", bankId, Boolean(result?.ok), result?.error);
       if (!result?.ok) throw new Error(result?.error ?? "Retain fehlgeschlagen");
       return { stored: true, bank: "global", bankId };
@@ -40947,7 +41113,11 @@ var ExtensionController = class {
       const bankId = bankTargets.projectBankId;
       if (!bankId) throw new Error("Keine aktive Projektspeicherbank");
       if (bankId === bankTargets.globalBankId) throw new Error("Projektbank entspricht der globalen Speicherbank");
-      const result = await this.client()?.retain(bankId, input2.text, input2.tags);
+      const result = await this.client()?.retain(bankId, input2.text, input2.tags, {
+        async: this.configuration.get("retain.asyncPreferred", true),
+        timeoutMs: this.configuration.get("timeout.retain", 18e4)
+      });
+      if (result) await this.recordPendingRetain(bankId, input2.text, result);
       this.recordLmTool("retain_project", bankId, Boolean(result?.ok), result?.error);
       if (!result?.ok) throw new Error(result?.error ?? "Retain fehlgeschlagen");
       return { stored: true, bank: "project", bankId };
@@ -40962,7 +41132,11 @@ var ExtensionController = class {
       for (const destination of destinations) {
         const bankId = destination === "global" ? bankTargets.globalBankId : bankTargets.projectBankId;
         if (!bankId || destination === "project" && bankId === bankTargets.globalBankId) continue;
-        const result = await this.client()?.retain(bankId, input2.text, input2.tags);
+        const result = await this.client()?.retain(bankId, input2.text, input2.tags, {
+          async: this.configuration.get("retain.asyncPreferred", true),
+          timeoutMs: this.configuration.get("timeout.retain", 18e4)
+        });
+        if (result) await this.recordPendingRetain(bankId, input2.text, result);
         this.recordLmTool("retain_auto", bankId, Boolean(result?.ok), result?.error);
         if (result?.ok) stored.push({ bank: destination, bankId });
       }
@@ -40972,7 +41146,7 @@ var ExtensionController = class {
     register("reflect_global", "Globale NexMemory-Reflexion", async (input2) => {
       const bankId = targets().globalBankId;
       if (!bankId) throw new Error("Keine globale Speicherbank");
-      const result = await this.client()?.reflect(bankId, input2.query, normalizeRecallBudget(input2.budget), input2.max_tokens ?? 4096);
+      const result = await this.client()?.reflect(bankId, input2.query, normalizeRecallBudget(input2.budget), input2.max_tokens ?? 4096, this.configuration.get("timeout.reflect", 3e5));
       this.recordLmTool("reflect_global", bankId, Boolean(result?.ok), result?.error);
       if (!result?.ok) throw new Error(result?.error ?? "Reflect fehlgeschlagen");
       return { bank: "global", bankId, reflect: result.data };
@@ -40980,7 +41154,7 @@ var ExtensionController = class {
     register("reflect_project", "Projekt-NexMemory-Reflexion", async (input2) => {
       const bankId = targets().projectBankId;
       if (!bankId) throw new Error("Keine aktive Projektspeicherbank");
-      const result = await this.client()?.reflect(bankId, input2.query, normalizeRecallBudget(input2.budget), input2.max_tokens ?? 4096);
+      const result = await this.client()?.reflect(bankId, input2.query, normalizeRecallBudget(input2.budget), input2.max_tokens ?? 4096, this.configuration.get("timeout.reflect", 3e5));
       this.recordLmTool("reflect_project", bankId, Boolean(result?.ok), result?.error);
       if (!result?.ok) throw new Error(result?.error ?? "Reflect fehlgeschlagen");
       return { bank: "project", bankId, reflect: result.data };
@@ -41013,17 +41187,22 @@ var ExtensionController = class {
           recall: async (bankId, query, budget, maxTokens) => {
             const client = this.client();
             if (!client) return { ok: false, error: "Kein aktives Hindsight-Profil" };
-            return client.recall(bankId, query, budget, maxTokens);
+            return client.recall(bankId, query, budget, maxTokens, this.configuration.get("timeout.recall", 6e4));
           },
           retain: async (bankId, text, tags) => {
             const client = this.client();
             if (!client) return { ok: false, error: "Kein aktives Hindsight-Profil" };
-            return client.retain(bankId, text, tags);
+            const result = await client.retain(bankId, text, tags, {
+              async: this.configuration.get("retain.asyncPreferred", true),
+              timeoutMs: this.configuration.get("timeout.retain", 18e4)
+            });
+            await this.recordPendingRetain(bankId, text, result);
+            return result;
           },
           reflect: async (bankId, query, budget, maxTokens) => {
             const client = this.client();
             if (!client) return { ok: false, error: "Kein aktives Hindsight-Profil" };
-            return client.reflect(bankId, query, budget, maxTokens);
+            return client.reflect(bankId, query, budget, maxTokens, this.configuration.get("timeout.reflect", 3e5));
           },
           toolEnabled: (toolName) => this.configuration.get(`mcp.tools.${toolName}`, true),
           recordTool: (toolName, bankId, success2, error62, count) => {
@@ -41234,7 +41413,11 @@ var ExtensionController = class {
     const globalId = this.configuration.get("globalMemory.bankId", "global");
     const target = await vscode7.window.showQuickPick([.../* @__PURE__ */ new Set([globalId, ...targets])], { placeHolder: "Zielspeicherbank ausw\xE4hlen" });
     if (!target) return;
-    const result = await this.client()?.retain(target, text);
+    const result = await this.client()?.retain(target, text, void 0, {
+      async: this.configuration.get("retain.asyncPreferred", true),
+      timeoutMs: this.configuration.get("timeout.retain", 18e4)
+    });
+    if (result) await this.recordPendingRetain(target, text, result);
     if (result?.ok) vscode7.window.showInformationMessage("Erinnerung gespeichert.");
     else vscode7.window.showErrorMessage(`Erinnerung konnte nicht gespeichert werden: ${result?.error ?? "Keine Verbindung"}`);
   }
@@ -41247,7 +41430,7 @@ var ExtensionController = class {
     if (!target) return;
     const budget = normalizeRecallBudget(this.configuration.get("recall.budget", "mid"));
     const maxTokens = this.configuration.get("recall.maxTokens", 4096);
-    const result = await this.client()?.recall(target, query, budget, maxTokens);
+    const result = await this.client()?.recall(target, query, budget, maxTokens, this.configuration.get("timeout.recall", 6e4));
     if (!result?.ok) {
       vscode7.window.showErrorMessage(`Suche fehlgeschlagen: ${result?.error ?? "Keine Verbindung"}`);
       return;
@@ -41262,7 +41445,7 @@ var ExtensionController = class {
     const bankId = this.projects[0]?.bankId ?? this.configuration.get("globalMemory.bankId", "global");
     const budget = normalizeRecallBudget(this.configuration.get("recall.budget", "mid"));
     const maxTokens = this.configuration.get("recall.maxTokens", 4096);
-    const result = await this.client()?.reflect(bankId, query, budget, maxTokens);
+    const result = await this.client()?.reflect(bankId, query, budget, maxTokens, this.configuration.get("timeout.reflect", 3e5));
     if (!result?.ok) {
       vscode7.window.showErrorMessage(`Reflect fehlgeschlagen: ${result?.error ?? "Keine Verbindung"}`);
       return;
@@ -41496,7 +41679,13 @@ var ExtensionController = class {
     const client = this.client();
     if (!client) return { text: "", found: 0, cacheHit: false, success: false };
     const started = Date.now();
-    const result = await client.recall(bankId, query, normalizeRecallBudget(budget), maxTokens);
+    const result = await client.recall(
+      bankId,
+      query,
+      normalizeRecallBudget(budget),
+      maxTokens,
+      this.configuration.get("timeout.recall", 6e4)
+    );
     const elapsed = Date.now() - started;
     let text = "";
     if (result.ok && result.data) text = JSON.stringify(result.data);
@@ -41591,7 +41780,11 @@ ${this.truncateForTokens(project.text, this.configuration.get("automation.contex
     if (!bankId || !client) return;
     this.recallCache.clear();
     const started = Date.now();
-    const result = await client.retain(bankId, text, ["nexmemory", "automation", event]);
+    const result = await client.retain(bankId, text, ["nexmemory", "automation", event], {
+      async: this.configuration.get("retain.asyncPreferred", true),
+      timeoutMs: this.configuration.get("timeout.retain", 18e4)
+    });
+    await this.recordPendingRetain(bankId, text, result);
     this.retainCount++;
     this.activity.add({
       timestamp: (/* @__PURE__ */ new Date()).toISOString(),

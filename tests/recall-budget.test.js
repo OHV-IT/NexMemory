@@ -94,6 +94,28 @@ test('Global- und Projekt-Recall verwenden getrennte Bankpfade', async () => {
   }
 });
 
+test('Asynchrone Retain-Operation kann über Operationsstatus geprüft werden', async () => {
+  const HindsightClient = loadClient();
+  const originalFetch = global.fetch;
+  let urlSeen = '';
+  global.fetch = async (url, init) => {
+    urlSeen = new URL(url).pathname;
+    return new Response(JSON.stringify({ operation_id: '550e8400-e29b-41d4-a716-446655440000', status: 'completed' }), { status: 200 });
+  };
+  const client = new HindsightClient(
+    { id: 'test', name: 'Test', serverUrl: 'http://localhost:8888', apiBasePath: '/v1/default', mcpBasePath: '/mcp', authMethod: 'none', timeout: 1000, maxRetries: 0, enabled: true },
+    { get: async () => undefined },
+    { warn() {}, error() {}, debug() {}, trace() {} }
+  );
+  try {
+    const result = await client.getOperationStatus('nexmemory', '550e8400-e29b-41d4-a716-446655440000');
+    assert.equal(result.ok, true);
+    assert.equal(urlSeen, '/v1/default/banks/nexmemory/operations/550e8400-e29b-41d4-a716-446655440000');
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
 test('Reflect verwendet validiertes Budget und Retain item-Array', async () => {
   const HindsightClient = loadClient();
   const originalFetch = global.fetch;
@@ -111,7 +133,10 @@ test('Reflect verwendet validiertes Budget und Retain item-Array', async () => {
     await client.reflect('nexmemory', 'decision', 'high', 1024);
     await client.retain('nexmemory', 'confirmed solution', ['solution']);
     assert.deepEqual(bodies[0], { query: 'decision', budget: 'high', max_tokens: 1024 });
-    assert.deepEqual(bodies[1], { items: [{ content: 'confirmed solution', tags: ['solution'] }], async: false });
+    assert.equal(bodies[1].items[0].content, 'confirmed solution');
+    assert.deepEqual(bodies[1].items[0].tags, ['solution']);
+    assert.equal(bodies[1].async, true);
+    assert.match(bodies[1].operation_id, /^[0-9a-f-]{36}$/);
   } finally {
     global.fetch = originalFetch;
   }

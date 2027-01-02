@@ -22,10 +22,26 @@ export interface CacheDraft {
   updatedAt: string;
 }
 
+export interface PendingRetainOperation {
+  operationId: string;
+  profileId: string;
+  server: string;
+  tenant: string;
+  bankId: string;
+  contentHash: string;
+  documentId?: string;
+  status: 'submitted' | 'unknown' | 'pending' | 'processing' | 'completed' | 'failed' | 'cancelled' | 'not_found';
+  createdAt: string;
+  updatedAt: string;
+  lastCheckedAt?: string;
+  error?: string;
+}
+
 interface CacheFile {
   schema: 1;
   entries: Record<string, CacheEntry>;
   drafts: Record<string, CacheDraft>;
+  pendingRetains: Record<string, PendingRetainOperation>;
   lastSyncAt?: string;
 }
 
@@ -56,16 +72,19 @@ export class CacheService {
             schema: 1,
             entries: parsed.entries,
             drafts: parsed.drafts && typeof parsed.drafts === 'object' ? parsed.drafts : {},
+            pendingRetains: (parsed as Partial<CacheFile>).pendingRetains && typeof (parsed as Partial<CacheFile>).pendingRetains === 'object'
+              ? (parsed as Partial<CacheFile>).pendingRetains!
+              : {},
             lastSyncAt: typeof parsed.lastSyncAt === 'string' ? parsed.lastSyncAt : undefined
           };
         } else {
-          this.file = { schema: 1, entries: {}, drafts: {} };
+          this.file = { schema: 1, entries: {}, drafts: {}, pendingRetains: {} };
         }
       } catch {
-        this.file = { schema: 1, entries: {}, drafts: {} };
+        this.file = { schema: 1, entries: {}, drafts: {}, pendingRetains: {} };
       }
     }
-    if (!this.file) this.file = { schema: 1, entries: {}, drafts: {} };
+    if (!this.file) this.file = { schema: 1, entries: {}, drafts: {}, pendingRetains: {} };
   }
 
   private key(profileId: string, server: string, tenant: string, bankId: string, type: string): string {
@@ -121,6 +140,48 @@ export class CacheService {
     await this.persist();
   }
 
+  async setPendingRetain(operation: PendingRetainOperation): Promise<void> {
+    await this.load();
+    const key = `${operation.profileId}|${this.normalizeServer(operation.server)}|${operation.tenant}|${operation.bankId}|${operation.operationId}`;
+    this.file!.pendingRetains[key] = operation;
+    await this.persist();
+  }
+
+  async getPendingRetains(profileId?: string, server?: string, bankId?: string): Promise<PendingRetainOperation[]> {
+    await this.load();
+    return Object.values(this.file!.pendingRetains ?? {}).filter(operation =>
+      (!profileId || operation.profileId === profileId)
+      && (!server || operation.server === this.normalizeServer(server))
+      && (!bankId || operation.bankId === bankId)
+    );
+  }
+
+  async updatePendingRetain(operationId: string, update: Partial<PendingRetainOperation>): Promise<void> {
+    await this.load();
+    for (const [key, operation] of Object.entries(this.file!.pendingRetains ?? {})) {
+      if (operation.operationId === operationId) {
+        this.file!.pendingRetains[key] = {
+          ...operation,
+          ...update,
+          updatedAt: new Date().toISOString()
+        };
+        await this.persist();
+        return;
+      }
+    }
+  }
+
+  async removePendingRetain(operationId: string): Promise<void> {
+    await this.load();
+    for (const [key, operation] of Object.entries(this.file!.pendingRetains ?? {})) {
+      if (operation.operationId === operationId) {
+        delete this.file!.pendingRetains[key];
+        await this.persist();
+        return;
+      }
+    }
+  }
+
   async inFlightOr<T>(id: string, work: () => Promise<T>): Promise<T> {
     const existing = this.inFlight.get(id);
     if (existing) return existing as Promise<T>;
@@ -129,7 +190,7 @@ export class CacheService {
     return promise;
   }
 
-  async stats(): Promise<{ entryCount: number; bankCount: number; missionCount: number; directiveCount: number; draftCount: number; lastSyncAt?: string; sizeBytes: number; root: string }> {
+  async stats(): Promise<{ entryCount: number; bankCount: number; missionCount: number; directiveCount: number; draftCount: number; pendingRetainCount: number; lastSyncAt?: string; sizeBytes: number; root: string }> {
     await this.load();
     const entries = Object.values(this.file?.entries ?? {});
     const banks = new Set(entries.filter(entry => entry.bankId).map(entry => `${entry.profileId}|${entry.server}|${entry.bankId}`));
@@ -143,6 +204,7 @@ export class CacheService {
       missionCount: entries.filter(entry => entry.type === 'missions').length,
       directiveCount: entries.filter(entry => entry.type === 'directives').length,
       draftCount: Object.keys(this.file?.drafts ?? {}).length,
+      pendingRetainCount: Object.keys(this.file?.pendingRetains ?? {}).length,
       lastSyncAt: this.file?.lastSyncAt,
       sizeBytes,
       root: this.root
@@ -161,7 +223,12 @@ export class CacheService {
 
   async clearAll(): Promise<void> {
     await this.load();
-    this.file = { schema: 1, entries: {}, drafts: this.file?.drafts ?? {} };
+    this.file = {
+      schema: 1,
+      entries: {},
+      drafts: this.file?.drafts ?? {},
+      pendingRetains: this.file?.pendingRetains ?? {}
+    };
     await this.persist();
   }
 

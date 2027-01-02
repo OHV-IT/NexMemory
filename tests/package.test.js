@@ -79,6 +79,21 @@ test('Native LanguageModelTools machen alle neun NexMemory-Werkzeuge sichtbar', 
   );
 });
 
+test('Timeouts und asynchrone Retain-Einstellungen sind vollständig', () => {
+  const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+  const properties = pkg.contributes.configuration.properties;
+  assert.equal(properties['nexMemory.timeout.connectionTest'].default, 10000);
+  assert.equal(properties['nexMemory.timeout.api'].default, 30000);
+  assert.equal(properties['nexMemory.timeout.recall'].default, 60000);
+  assert.equal(properties['nexMemory.timeout.retain'].default, 180000);
+  assert.equal(properties['nexMemory.timeout.reflect'].default, 300000);
+  assert.equal(properties['nexMemory.timeout.status'].default, 15000);
+  assert.equal(properties['nexMemory.retain.asyncPreferred'].default, true);
+  assert.equal(properties['nexMemory.retain.verifyAfterTimeout'].default, true);
+  assert.equal(properties['nexMemory.retain.maxVerificationMs'].default, 300000);
+  assert.equal(properties['nexMemory.retain.duplicateProtection'].default, true);
+});
+
 test('Alle erforderlichen Hauptbefehle sind registriert', () => {
   const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
   const commands = pkg.contributes.commands.map((entry) => entry.command);

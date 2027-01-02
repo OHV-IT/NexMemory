@@ -11,8 +11,9 @@ import { StatusBarManager } from '../ui/StatusBarManager';
 import { ActivityLog, ActivityEntry } from '../diagnostics/ActivityLog';
 import { HookBridge } from '../hooks/HookBridge';
 import { HookInstaller } from '../hooks/HookInstaller';
-import { CacheService } from '../cache/CacheService';
+import { CacheService, PendingRetainOperation } from '../cache/CacheService';
 import { normalizeRecallBudget, RecallBudget } from '../hindsight/RecallBudget';
+import { createHash, randomUUID } from 'node:crypto';
 import { CentralMcpServer } from '../mcp/CentralMcpServer';
 
 interface BankConfigBackup {
@@ -55,6 +56,7 @@ export class ExtensionController {
   private readonly cache: CacheService;
   private syncTimer: ReturnType<typeof setInterval> | undefined;
   private cacheOffline = false;
+  private pendingPollTimers: ReturnType<typeof setTimeout>[] = [];
   private centralMcpServer: CentralMcpServer | undefined;
   private readonly lmToolDisposables: vscode.Disposable[] = [];
   private readonly centralToolStats = new Map<string, {
@@ -111,6 +113,7 @@ export class ExtensionController {
     await this.cache.load();
     this.hookInstaller.remove();
     this.hookInstaller.remove();
+    this.hookInstaller.remove();
     await this.configuration.migrateRecallBudget();
     const shared = this.context.globalState.get<ConnectionProfile[]>(this.profileKey);
     const legacy = this.context.workspaceState.get<ConnectionProfile[]>(this.profileKey);
@@ -131,6 +134,7 @@ export class ExtensionController {
       );
     }
     this.startCacheSyncTimer();
+    this.startPendingRetainChecks();
     if (this.configuration.get<boolean>('cache.syncOnStart', true)) await this.syncCache();
   }
 
@@ -334,6 +338,93 @@ export class ExtensionController {
     await this.cache.clearScope(profile.id, profile.serverUrl, this.configuration.get<string>('globalMemory.bankId', 'global'));
   }
 
+  private async recordPendingRetain(
+    bankId: string,
+    text: string,
+    result: { ok: boolean; operationId?: string; error?: string }
+  ): Promise<void> {
+    const profile = this.activeProfile();
+    if (!profile) return;
+    const operationId = result.operationId;
+    if (!operationId) return;
+    const contentHash = createHash('sha256').update(text).digest('hex');
+    await this.cache.setPendingRetain({
+      operationId,
+      profileId: profile.id,
+      server: profile.serverUrl,
+      tenant: 'default',
+      bankId,
+      contentHash,
+      documentId: `nexmemory-${operationId}`,
+      status: result.ok ? 'submitted' : 'unknown',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      error: result.error
+    });
+    this.activity.add({
+      timestamp: new Date().toISOString(),
+      event: result.ok ? 'retain-accepted' : 'retain-timeout-unknown',
+      bankId,
+      operation: 'retain',
+      success: result.ok,
+      error: result.error
+    });
+  }
+
+  private startPendingRetainChecks(): void {
+    for (const timer of this.pendingPollTimers) clearTimeout(timer);
+    this.pendingPollTimers = [];
+    void this.schedulePendingRetainChecks();
+  }
+
+  private async schedulePendingRetainChecks(): Promise<void> {
+    const profile = this.activeProfile();
+    if (!profile || !this.configuration.get<boolean>('retain.verifyAfterTimeout', true)) return;
+    const pending = await this.cache.getPendingRetains(profile.id, profile.serverUrl);
+    for (const operation of pending) {
+      if (!['submitted', 'unknown', 'pending', 'processing'].includes(operation.status)) continue;
+      if (Date.now() - new Date(operation.createdAt).getTime() > this.configuration.get<number>('retain.maxVerificationMs', 300000)) continue;
+      void this.pollPendingRetain(operation);
+    }
+  }
+
+  private pollPendingRetain(operation: { operationId: string; bankId: string; createdAt: string }): void {
+    const delays = [5000, 15000, 30000, 60000, 120000];
+    let elapsed = 0;
+    const next = (index: number) => {
+      if (index >= delays.length) return;
+      elapsed += delays[index] ?? 0;
+      const timer = setTimeout(() => {
+        void this.checkPendingRetain(operation, elapsed).then(() => next(index + 1));
+      }, delays[index]);
+      this.pendingPollTimers.push(timer);
+    };
+    next(0);
+  }
+
+  private async checkPendingRetain(operation: { operationId: string; bankId: string; createdAt: string }, elapsed: number): Promise<void> {
+    const profile = this.activeProfile();
+    if (!profile) return;
+    if (elapsed > this.configuration.get<number>('retain.maxVerificationMs', 300000)) return;
+    const client = this.client();
+    if (!client) return;
+    const result = await client.getOperationStatus(operation.bankId, operation.operationId);
+    if (!result.ok || !result.data) {
+      await this.cache.updatePendingRetain(operation.operationId, { status: 'unknown', lastCheckedAt: new Date().toISOString(), error: result.error });
+      return;
+    }
+    const data = result.data as { status?: string };
+    const knownStatuses: PendingRetainOperation['status'][] = ['pending', 'processing', 'completed', 'failed', 'cancelled', 'not_found'];
+    const status = knownStatuses.includes(data.status as PendingRetainOperation['status'])
+      ? data.status as PendingRetainOperation['status']
+      : 'unknown';
+    await this.cache.updatePendingRetain(operation.operationId, {
+      status,
+      lastCheckedAt: new Date().toISOString(),
+      error: status === 'failed' ? 'Hindsight processing failed' : undefined
+    });
+  }
+
   private startCacheSyncTimer(): void {
     if (this.syncTimer) clearInterval(this.syncTimer);
     if (!this.configuration.get<boolean>('cache.backgroundSync', true)) return;
@@ -448,7 +539,7 @@ export class ExtensionController {
     register<{ query: string; budget?: 'low' | 'mid' | 'high'; max_tokens?: number }>('recall_global', 'Globale NexMemory-Erinnerungen abrufen', async input => {
       const bankId = targets().globalBankId;
       if (!bankId) throw new Error('Keine globale Speicherbank konfiguriert');
-      const result = await this.client()?.recall(bankId, input.query, normalizeRecallBudget(input.budget), input.max_tokens ?? 4096);
+      const result = await this.client()?.recall(bankId, input.query, normalizeRecallBudget(input.budget), input.max_tokens ?? 4096, this.configuration.get<number>('timeout.recall', 60000));
       this.recordLmTool('recall_global', bankId, Boolean(result?.ok), result?.error, result?.data);
       if (!result?.ok) throw new Error(result?.error ?? 'Recall fehlgeschlagen');
       return { bank: 'global', bankId, results: result.data };
@@ -457,7 +548,7 @@ export class ExtensionController {
     register<{ query: string; budget?: 'low' | 'mid' | 'high'; max_tokens?: number }>('recall_project', 'Projekt-NexMemory-Erinnerungen abrufen', async input => {
       const bankId = targets().projectBankId;
       if (!bankId) throw new Error('Keine aktive Projektspeicherbank');
-      const result = await this.client()?.recall(bankId, input.query, normalizeRecallBudget(input.budget), input.max_tokens ?? 4096);
+      const result = await this.client()?.recall(bankId, input.query, normalizeRecallBudget(input.budget), input.max_tokens ?? 4096, this.configuration.get<number>('timeout.recall', 60000));
       this.recordLmTool('recall_project', bankId, Boolean(result?.ok), result?.error, result?.data);
       if (!result?.ok) throw new Error(result?.error ?? 'Recall fehlgeschlagen');
       return { bank: 'project', bankId, results: result.data };
@@ -467,12 +558,12 @@ export class ExtensionController {
       const bankTargets = targets();
       const responses: unknown[] = [];
       if (bankTargets.globalBankId) {
-        const global = await this.client()?.recall(bankTargets.globalBankId, input.query, normalizeRecallBudget(input.budget), input.max_tokens ?? 4096);
+        const global = await this.client()?.recall(bankTargets.globalBankId, input.query, normalizeRecallBudget(input.budget), input.max_tokens ?? 4096, this.configuration.get<number>('timeout.recall', 60000));
         this.recordLmTool('recall_all', bankTargets.globalBankId, Boolean(global?.ok), global?.error, global?.data);
         responses.push({ source: 'global', bankId: bankTargets.globalBankId, ok: global?.ok, results: global?.data, error: global?.error });
       }
       if (bankTargets.projectBankId && bankTargets.projectBankId !== bankTargets.globalBankId) {
-        const project = await this.client()?.recall(bankTargets.projectBankId, input.query, normalizeRecallBudget(input.budget), input.max_tokens ?? 4096);
+        const project = await this.client()?.recall(bankTargets.projectBankId, input.query, normalizeRecallBudget(input.budget), input.max_tokens ?? 4096, this.configuration.get<number>('timeout.recall', 60000));
         this.recordLmTool('recall_all', bankTargets.projectBankId, Boolean(project?.ok), project?.error, project?.data);
         responses.push({ source: 'project', bankId: bankTargets.projectBankId, ok: project?.ok, results: project?.data, error: project?.error });
       }
@@ -483,7 +574,11 @@ export class ExtensionController {
     register<{ text: string; tags?: string[] }>('retain_global', 'In globale NexMemory-Speicherbank speichern', async input => {
       const bankId = targets().globalBankId;
       if (!bankId) throw new Error('Keine globale Speicherbank konfiguriert');
-      const result = await this.client()?.retain(bankId, input.text, input.tags);
+      const result = await this.client()?.retain(bankId, input.text, input.tags, {
+        async: this.configuration.get<boolean>('retain.asyncPreferred', true),
+        timeoutMs: this.configuration.get<number>('timeout.retain', 180000)
+      });
+      if (result) await this.recordPendingRetain(bankId, input.text, result);
       this.recordLmTool('retain_global', bankId, Boolean(result?.ok), result?.error);
       if (!result?.ok) throw new Error(result?.error ?? 'Retain fehlgeschlagen');
       return { stored: true, bank: 'global', bankId };
@@ -494,7 +589,11 @@ export class ExtensionController {
       const bankId = bankTargets.projectBankId;
       if (!bankId) throw new Error('Keine aktive Projektspeicherbank');
       if (bankId === bankTargets.globalBankId) throw new Error('Projektbank entspricht der globalen Speicherbank');
-      const result = await this.client()?.retain(bankId, input.text, input.tags);
+      const result = await this.client()?.retain(bankId, input.text, input.tags, {
+        async: this.configuration.get<boolean>('retain.asyncPreferred', true),
+        timeoutMs: this.configuration.get<number>('timeout.retain', 180000)
+      });
+      if (result) await this.recordPendingRetain(bankId, input.text, result);
       this.recordLmTool('retain_project', bankId, Boolean(result?.ok), result?.error);
       if (!result?.ok) throw new Error(result?.error ?? 'Retain fehlgeschlagen');
       return { stored: true, bank: 'project', bankId };
@@ -510,7 +609,11 @@ export class ExtensionController {
       for (const destination of destinations) {
         const bankId = destination === 'global' ? bankTargets.globalBankId : bankTargets.projectBankId;
         if (!bankId || (destination === 'project' && bankId === bankTargets.globalBankId)) continue;
-        const result = await this.client()?.retain(bankId, input.text, input.tags);
+        const result = await this.client()?.retain(bankId, input.text, input.tags, {
+          async: this.configuration.get<boolean>('retain.asyncPreferred', true),
+          timeoutMs: this.configuration.get<number>('timeout.retain', 180000)
+        });
+        if (result) await this.recordPendingRetain(bankId, input.text, result);
         this.recordLmTool('retain_auto', bankId, Boolean(result?.ok), result?.error);
         if (result?.ok) stored.push({ bank: destination, bankId });
       }
@@ -521,7 +624,7 @@ export class ExtensionController {
     register<{ query: string; budget?: 'low' | 'mid' | 'high'; max_tokens?: number }>('reflect_global', 'Globale NexMemory-Reflexion', async input => {
       const bankId = targets().globalBankId;
       if (!bankId) throw new Error('Keine globale Speicherbank');
-      const result = await this.client()?.reflect(bankId, input.query, normalizeRecallBudget(input.budget), input.max_tokens ?? 4096);
+      const result = await this.client()?.reflect(bankId, input.query, normalizeRecallBudget(input.budget), input.max_tokens ?? 4096, this.configuration.get<number>('timeout.reflect', 300000));
       this.recordLmTool('reflect_global', bankId, Boolean(result?.ok), result?.error);
       if (!result?.ok) throw new Error(result?.error ?? 'Reflect fehlgeschlagen');
       return { bank: 'global', bankId, reflect: result.data };
@@ -530,7 +633,7 @@ export class ExtensionController {
     register<{ query: string; budget?: 'low' | 'mid' | 'high'; max_tokens?: number }>('reflect_project', 'Projekt-NexMemory-Reflexion', async input => {
       const bankId = targets().projectBankId;
       if (!bankId) throw new Error('Keine aktive Projektspeicherbank');
-      const result = await this.client()?.reflect(bankId, input.query, normalizeRecallBudget(input.budget), input.max_tokens ?? 4096);
+      const result = await this.client()?.reflect(bankId, input.query, normalizeRecallBudget(input.budget), input.max_tokens ?? 4096, this.configuration.get<number>('timeout.reflect', 300000));
       this.recordLmTool('reflect_project', bankId, Boolean(result?.ok), result?.error);
       if (!result?.ok) throw new Error(result?.error ?? 'Reflect fehlgeschlagen');
       return { bank: 'project', bankId, reflect: result.data };
@@ -565,17 +668,22 @@ export class ExtensionController {
           recall: async (bankId, query, budget, maxTokens) => {
             const client = this.client();
             if (!client) return { ok: false, error: 'Kein aktives Hindsight-Profil' };
-            return client.recall(bankId, query, budget, maxTokens);
+            return client.recall(bankId, query, budget, maxTokens, this.configuration.get<number>('timeout.recall', 60000));
           },
           retain: async (bankId, text, tags) => {
             const client = this.client();
             if (!client) return { ok: false, error: 'Kein aktives Hindsight-Profil' };
-            return client.retain(bankId, text, tags);
+            const result = await client.retain(bankId, text, tags, {
+              async: this.configuration.get<boolean>('retain.asyncPreferred', true),
+              timeoutMs: this.configuration.get<number>('timeout.retain', 180000)
+            });
+            await this.recordPendingRetain(bankId, text, result);
+            return result;
           },
           reflect: async (bankId, query, budget, maxTokens) => {
             const client = this.client();
             if (!client) return { ok: false, error: 'Kein aktives Hindsight-Profil' };
-            return client.reflect(bankId, query, budget, maxTokens);
+            return client.reflect(bankId, query, budget, maxTokens, this.configuration.get<number>('timeout.reflect', 300000));
           },
           toolEnabled: (toolName) => this.configuration.get<boolean>(`mcp.tools.${toolName}`, true),
           recordTool: (toolName, bankId, success, error, count) => {
@@ -795,7 +903,11 @@ export class ExtensionController {
     const globalId = this.configuration.get<string>('globalMemory.bankId', 'global');
     const target = await vscode.window.showQuickPick([...new Set([globalId, ...targets])], { placeHolder: 'Zielspeicherbank auswählen' });
     if (!target) return;
-    const result = await this.client()?.retain(target, text);
+    const result = await this.client()?.retain(target, text, undefined, {
+      async: this.configuration.get<boolean>('retain.asyncPreferred', true),
+      timeoutMs: this.configuration.get<number>('timeout.retain', 180000)
+    });
+    if (result) await this.recordPendingRetain(target, text, result);
     if (result?.ok) vscode.window.showInformationMessage('Erinnerung gespeichert.');
     else vscode.window.showErrorMessage(`Erinnerung konnte nicht gespeichert werden: ${result?.error ?? 'Keine Verbindung'}`);
   }
@@ -809,7 +921,7 @@ export class ExtensionController {
     if (!target) return;
     const budget = normalizeRecallBudget(this.configuration.get<unknown>('recall.budget', 'mid'));
     const maxTokens = this.configuration.get<number>('recall.maxTokens', 4096);
-    const result = await this.client()?.recall(target, query, budget, maxTokens);
+    const result = await this.client()?.recall(target, query, budget, maxTokens, this.configuration.get<number>('timeout.recall', 60000));
     if (!result?.ok) {
       vscode.window.showErrorMessage(`Suche fehlgeschlagen: ${result?.error ?? 'Keine Verbindung'}`);
       return;
@@ -825,7 +937,7 @@ export class ExtensionController {
     const bankId = this.projects[0]?.bankId ?? this.configuration.get<string>('globalMemory.bankId', 'global');
     const budget = normalizeRecallBudget(this.configuration.get<unknown>('recall.budget', 'mid'));
     const maxTokens = this.configuration.get<number>('recall.maxTokens', 4096);
-    const result = await this.client()?.reflect(bankId, query, budget, maxTokens);
+    const result = await this.client()?.reflect(bankId, query, budget, maxTokens, this.configuration.get<number>('timeout.reflect', 300000));
     if (!result?.ok) {
       vscode.window.showErrorMessage(`Reflect fehlgeschlagen: ${result?.error ?? 'Keine Verbindung'}`);
       return;
@@ -1086,7 +1198,13 @@ export class ExtensionController {
     const client = this.client();
     if (!client) return { text: '', found: 0, cacheHit: false, success: false };
     const started = Date.now();
-    const result = await client.recall(bankId, query, normalizeRecallBudget(budget), maxTokens);
+    const result = await client.recall(
+      bankId,
+      query,
+      normalizeRecallBudget(budget),
+      maxTokens,
+      this.configuration.get<number>('timeout.recall', 60000)
+    );
     const elapsed = Date.now() - started;
     let text = '';
     if (result.ok && result.data) text = JSON.stringify(result.data);
@@ -1193,7 +1311,11 @@ export class ExtensionController {
     if (!bankId || !client) return;
     this.recallCache.clear();
     const started = Date.now();
-    const result = await client.retain(bankId, text, ['nexmemory', 'automation', event]);
+    const result = await client.retain(bankId, text, ['nexmemory', 'automation', event], {
+      async: this.configuration.get<boolean>('retain.asyncPreferred', true),
+      timeoutMs: this.configuration.get<number>('timeout.retain', 180000)
+    });
+    await this.recordPendingRetain(bankId, text, result);
     this.retainCount++;
     this.activity.add({
       timestamp: new Date().toISOString(), event, bankId, operation: 'retain',

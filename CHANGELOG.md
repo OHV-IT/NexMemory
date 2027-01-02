@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.13
+
+- Getrennte konfigurierbare Timeout-Werte für Verbindung, API, Recall, Retain, Reflect und Statusabfragen.
+- Retain verwendet standardmäßig asynchrone Verarbeitung mit clientseitiger Operation-ID und Duplikatschutz.
+- Operation-Status wird nach Retain-Timeout in festgelegten Intervallen geprüft.
+- Pending-Retain-Metadaten werden profil-, server- und bankisoliert im Cache gespeichert.
+- Verarbeitungsstatus, Timeout-Zustände und ausstehende Speicherungen werden in Diagnose und Cache angezeigt.
+
 ## 0.3.12
 
 - Marketplace-Beschreibung auf Englisch mit deutschem/englischem Sprachmodus ergänzt.

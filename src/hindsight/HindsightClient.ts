@@ -3,6 +3,7 @@ import { BankInfo, ConnectionProfile } from '../types';
 import { Logger } from '../diagnostics/Logger';
 import { SecretManager } from '../configuration/SecretManager';
 import { normalizeMaxTokens, normalizeRecallBudget, RecallBudget } from './RecallBudget';
+import { randomUUID } from 'node:crypto';
 
 export interface RequestResult<T> {
   ok: boolean;
@@ -16,6 +17,7 @@ export interface RequestResult<T> {
   responseBody?: string;
   serverVersion?: string;
   redirectedUrl?: string;
+  operationId?: string;
 }
 
 export class HindsightClient {
@@ -58,13 +60,13 @@ export class HindsightClient {
     return `${this.profile.serverUrl.replace(/\/+$/, '')}${path.startsWith('/') ? path : `/${path}`}`;
   }
 
-  async requestRoot<T>(path: string, init: RequestInit = {}): Promise<RequestResult<T>> {
+  async requestRoot<T>(path: string, init: RequestInit = {}, timeoutMs?: number): Promise<RequestResult<T>> {
     const profile = { ...this.profile, apiBasePath: '' };
     const temporary = new HindsightClient(profile, this.secrets, this.logger, this.apiKeyOverride);
-    return temporary.request<T>(path, init);
+    return temporary.request<T>(path, init, timeoutMs);
   }
 
-  async request<T>(path: string, init: RequestInit = {}): Promise<RequestResult<T>> {
+  async request<T>(path: string, init: RequestInit = {}, timeoutMs?: number): Promise<RequestResult<T>> {
     if (!/^https?:\/\//i.test(this.profile.serverUrl)) {
       return { ok: false, error: 'Keine gültige Server-Adresse konfiguriert' };
     }
@@ -90,7 +92,7 @@ export class HindsightClient {
     let remaining = Math.max(0, this.profile.maxRetries);
     while (true) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.profile.timeout);
+      const timer = setTimeout(() => controller.abort(), timeoutMs ?? 30000);
       try {
         const response = await fetch(url, { ...init, headers: await this.headers(), signal: controller.signal });
         clearTimeout(timer);
@@ -164,7 +166,15 @@ export class HindsightClient {
   }
 
   test(): Promise<RequestResult<unknown>> {
-    return this.listBanks();
+    return this.request<unknown>('/banks?limit=100&offset=0', {}, 10000).then(result => {
+      if (!result.ok) return result;
+      const data = result.data as { banks?: unknown[] } | unknown[] | undefined;
+      const page = Array.isArray(data) ? data : data && typeof data === 'object' && 'banks' in data ? data.banks : undefined;
+      if (!Array.isArray(page) || !page.every(item => item && typeof item === 'object' && 'bank_id' in item && typeof (item as { bank_id?: unknown }).bank_id === 'string')) {
+        return { ok: false, status: result.status, error: 'Ungültige Speicherbankliste vom Server', method: result.method, url: result.url };
+      }
+      return result;
+    });
   }
 
   getVersion(): Promise<RequestResult<unknown>> {
@@ -175,11 +185,23 @@ export class HindsightClient {
     return this.requestRoot('/openapi.json');
   }
 
+  getOperationStatus(bankId: string, operationId: string): Promise<RequestResult<unknown>> {
+    if (!bankId?.trim() || !operationId?.trim()) {
+      return Promise.resolve({ ok: false, error: 'Bank oder Operation-ID fehlt' });
+    }
+    return this.request<unknown>(
+      `/banks/${encodeURIComponent(bankId)}/operations/${encodeURIComponent(operationId)}`
+      ,
+      {},
+      15000
+    );
+  }
+
   async listBanks(): Promise<RequestResult<BankInfo[]>> {
     const banks: BankInfo[] = [];
     const limit = 100;
     for (let offset = 0; offset < 100000; offset += limit) {
-      const result = await this.request<unknown>(`/banks?limit=${limit}&offset=${offset}`);
+      const result = await this.request<unknown>(`/banks?limit=${limit}&offset=${offset}`, {}, 30000);
       if (!result.ok) return { ok: false, status: result.status, error: result.error };
       const data = result.data;
       const page = Array.isArray(data) ? data : (data && typeof data === 'object' && 'banks' in data ? data.banks : undefined);
@@ -208,14 +230,14 @@ export class HindsightClient {
   }
 
   getBankConfig(bankId: string): Promise<RequestResult<{ config?: Record<string, unknown>; overrides?: Record<string, unknown> }>> {
-    return this.request<{ config?: Record<string, unknown>; overrides?: Record<string, unknown> }>(`/banks/${encodeURIComponent(bankId)}/config`);
+    return this.request<{ config?: Record<string, unknown>; overrides?: Record<string, unknown> }>(`/banks/${encodeURIComponent(bankId)}/config`, {}, 30000);
   }
 
   updateBankConfig(bankId: string, updates: Record<string, unknown>): Promise<RequestResult<unknown>> {
     return this.request<unknown>(`/banks/${encodeURIComponent(bankId)}/config`, {
       method: 'PATCH',
       body: JSON.stringify({ updates })
-    });
+    }, 30000);
   }
 
   createBank(bankId: string): Promise<RequestResult<BankInfo>> {
@@ -232,20 +254,33 @@ export class HindsightClient {
     });
   }
 
-  async retain(bankId: string, text: string, tags?: string[]): Promise<RequestResult<unknown>> {
+  async retain(
+    bankId: string,
+    text: string,
+    tags?: string[],
+    options?: { async?: boolean; operationId?: string; timeoutMs?: number }
+  ): Promise<RequestResult<unknown>> {
     if (!bankId?.trim()) return { ok: false, error: 'Keine Speicherbank-ID für Retain angegeben' };
     if (!text?.trim()) return { ok: false, error: 'Retain-Inhalt darf nicht leer sein' };
     const normalizedTags = tags?.map(tag => tag.trim()).filter(Boolean);
-    return this.request<unknown>(`/banks/${encodeURIComponent(bankId)}/memories`, {
+    const operationId = options?.operationId ?? randomUUID();
+    const asyncRetain = options?.async ?? true;
+    const result = await this.request<unknown>(`/banks/${encodeURIComponent(bankId)}/memories`, {
       method: 'POST',
       body: JSON.stringify({
         items: [{ content: text.trim(), ...(normalizedTags?.length ? { tags: normalizedTags } : {}) }],
-        async: false
+        async: asyncRetain,
+        ...(asyncRetain ? { operation_id: operationId } : {})
       })
-    });
+    }, options?.timeoutMs ?? 180000);
+    if (asyncRetain) {
+      const data = result.data as { operation_id?: string; operation_ids?: string[] } | undefined;
+      return { ...result, operationId: data?.operation_id ?? data?.operation_ids?.[0] ?? operationId };
+    }
+    return result;
   }
 
-  async recall(bankId: string, query: string, budget: RecallBudget = 'mid', maxTokens?: number): Promise<RequestResult<unknown>> {
+  async recall(bankId: string, query: string, budget: RecallBudget = 'mid', maxTokens?: number, timeoutMs = 60000): Promise<RequestResult<unknown>> {
     if (!bankId?.trim()) return { ok: false, error: 'Keine Speicherbank-ID für Recall angegeben' };
     if (!query?.trim()) return { ok: false, error: 'Recall-Query darf nicht leer sein' };
     const normalizedBudget = normalizeRecallBudget(budget);
@@ -253,10 +288,10 @@ export class HindsightClient {
     return this.request<unknown>(`/banks/${encodeURIComponent(bankId)}/memories/recall`, {
       method: 'POST',
       body: JSON.stringify({ query: query.trim(), budget: normalizedBudget, max_tokens: normalizedMaxTokens })
-    });
+    }, timeoutMs);
   }
 
-  async reflect(bankId: string, query: string, budget: RecallBudget = 'mid', maxTokens?: number): Promise<RequestResult<unknown>> {
+  async reflect(bankId: string, query: string, budget: RecallBudget = 'mid', maxTokens?: number, timeoutMs = 300000): Promise<RequestResult<unknown>> {
     if (!bankId?.trim()) return { ok: false, error: 'Keine Speicherbank-ID für Reflect angegeben' };
     if (!query?.trim()) return { ok: false, error: 'Reflect-Query darf nicht leer sein' };
     return this.request<unknown>(`/banks/${encodeURIComponent(bankId)}/reflect`, {
@@ -266,6 +301,6 @@ export class HindsightClient {
         budget: normalizeRecallBudget(budget),
         max_tokens: normalizeMaxTokens(maxTokens)
       })
-    });
+    }, timeoutMs);
   }
 }
