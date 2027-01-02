@@ -1,6 +1,10 @@
 # NexMemory
 
 [![Visual Studio Marketplace](https://img.shields.io/badge/VS%20Marketplace-NexMemory-blue)](https://marketplace.visualstudio.com/)
+[![Build](https://github.com/OHV-IT/NexMemory/actions/workflows/build.yml/badge.svg)](https://github.com/OHV-IT/NexMemory/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/OHV-IT/NexMemory)](https://github.com/OHV-IT/NexMemory/releases/latest)
+[![Letztes Release](https://img.shields.io/github/release-date/OHV-IT/NexMemory)](https://github.com/OHV-IT/NexMemory/releases/latest)
+[![Lizenz](https://img.shields.io/github/license/OHV-IT/NexMemory)](LICENSE)
 
 NexMemory provides project-scoped and global AI memory through a self-hosted
 Hindsight server. It includes native VS Code language model tools, a central
@@ -11,10 +15,12 @@ NexMemory ist eine eigenständige deutsche Visual-Studio-Code-Erweiterung für p
 
 ## Installation
 
-1. `npm install`
-2. `npm run compile`
-3. `npm run package`
-4. Die erzeugte `.vsix` über **Erweiterungen: VSIX installieren** installieren.
+1. Die VSIX des [neuesten GitHub Releases](https://github.com/OHV-IT/NexMemory/releases/latest) herunterladen.
+2. In VS Code **Erweiterungen: VSIX installieren** aus der Befehlspalette ausführen und die Datei auswählen.
+3. Bei Remote-SSH, WSL oder Dev Containers die Erweiterung im entsprechenden Remote-Extension-Host installieren.
+
+Alternativ aus dem Quellcode: `npm ci`, `npm run compile`, dann `npm run package`.
+Die universelle VSIX enthält keine plattformspezifischen nativen Laufzeitmodule.
 
 ## Funktionen
 
@@ -70,3 +76,14 @@ npm run compile
 npm test
 npm run package
 ```
+
+## GitHub Actions
+
+Der Build-Workflow prüft Typen, ESLint, Tests, VSIX-Inhalt und Geheimnisse und
+stellt die VSIX, SHA256-Prüfsumme, Build-Informationen und Testergebnisse für
+30 Tage als Artefakt bereit. Der Release-Workflow kann für ein passendes
+Versions-Tag oder manuell gestartet werden; manuelle Versionsänderungen werden
+erst nach erfolgreichem Build samt Tag gepusht. Geschützte Branches müssen
+den Push durch `GITHUB_TOKEN` erlauben, andernfalls schlägt der Release
+ohne Umgehung des Branch-Schutzes fehl. Die Release-Notizen stammen aus dem
+passenden Abschnitt in `CHANGELOG.md`.

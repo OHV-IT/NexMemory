@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "devDependencies": {
+    "@typescript-eslint/parser": "8.48.1",
+    "eslint": "9.39.1"
+  }
+}

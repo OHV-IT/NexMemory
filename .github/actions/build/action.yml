@@ -1,0 +1,57 @@
+name: Build and verify VSIX
+description: Install, lint, test, build and package the universal extension.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v6
+      with:
+        node-version: '22'
+        cache: npm
+        cache-dependency-path: |
+          package-lock.json
+          .github/ci/package-lock.json
+    - name: Install dependencies
+      shell: bash
+      run: |
+        npm ci
+        npm ci --prefix .github/ci
+    - name: Typecheck
+      shell: bash
+      run: npm run typecheck
+    - name: Lint
+      shell: bash
+      run: node .github/ci/node_modules/eslint/bin/eslint.js --config .github/ci/eslint.config.cjs src tests esbuild.js
+    - name: Test
+      shell: bash
+      run: |
+        set -o pipefail
+        mkdir -p artifacts
+        node --test --test-reporter=tap tests/*.test.js | tee artifacts/test-results.tap
+    - name: Production build
+      shell: bash
+      run: npm run compile
+    - name: Package and verify
+      shell: bash
+      run: |
+        set -euo pipefail
+        version=$(node -p "require('./package.json').version")
+        npx --no-install vsce package --no-dependencies --out "artifacts/nexmemory-${version}.vsix"
+        node .github/scripts/verify-vsix.cjs "artifacts/nexmemory-${version}.vsix"
+        mkdir -p .vsix-scan
+        unzip -q "artifacts/nexmemory-${version}.vsix" -d .vsix-scan
+        npx --no-install secretlint --secretlintrc .github/ci/secretlintrc.json ".vsix-scan/extension/**/*"
+        (cd artifacts && sha256sum "nexmemory-${version}.vsix" > "nexmemory-${version}.vsix.sha256")
+        {
+          echo "Version: $version"
+          echo "Commit: $(git rev-parse HEAD)"
+          echo "Node: $(node --version)"
+          echo "Runner: ${RUNNER_OS:-local} ${RUNNER_ARCH:-unknown}"
+          echo "Built UTC: $(date -u +%FT%TZ)"
+        } > artifacts/build-info.txt
+    - name: Upload build artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: nexmemory-build-${{ github.run_id }}-${{ github.run_attempt }}
+        path: artifacts/
+        if-no-files-found: error
+        retention-days: 30
