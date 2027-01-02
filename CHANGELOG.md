@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.3.12
+
+- Marketplace-Beschreibung auf Englisch mit deutschem/englischem Sprachmodus ergänzt.
+- Englische Agentenanweisung und englische Missionsvorlagen hinzugefügt.
+- Werkseinstellung richtet sich bei „Zurücksetzen“ nach der gewählten Ausgabesprache.
+
+## 0.3.11
+
+- Marketplace-Metadaten für Publisher, Autor, Repository, Homepage, Bugtracker und Keywords ergänzt.
+- Autor: Ronny Grobel.
+- Native VS-Code-Sprachmodellwerkzeuge auch in älteren Hosts defensiv registriert.
+- MIT-Lizenzdatei auf OHV-IT aktualisiert.
+
+## 0.3.11
+
+- Marketplace-Metadaten für Publisher, Autor, Repository, Homepage, Bugtracker und Keywords ergänzt.
+- MIT-Lizenzdatei auf OHV-IT aktualisiert.
+- Erweiterungsbeschreibung für Marketplace und README präzisiert.
+
 ## 0.3.10
 
 - Native VS-Code-Sprachmodellwerkzeuge für alle neun NexMemory-Funktionen ergänzen.

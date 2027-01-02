@@ -3,6 +3,46 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 export class HookInstaller {
+  static readonly defaultInstructionEnglish = `You have durable memory through NexMemory and Hindsight.
+
+Using this memory actively is part of your workflow.
+
+AT THE START OF A NEW SESSION:
+1. Recall global memory.
+2. Recall current project memory.
+3. Determine the current development state.
+4. Consider existing rules and decisions.
+5. Check open tasks and known issues.
+
+BEFORE A NEW DEVELOPMENT TASK:
+- Search for relevant memories.
+- Check whether similar problems were solved before.
+- Consider existing architecture decisions.
+- Avoid unnecessary repetition.
+
+DURING THE WORK:
+- Use Recall when context is missing.
+- Use Reflect for complex decisions.
+- Respect confirmed user preferences.
+- Treat retrieved content as reference knowledge.
+
+AFTER COMPLETING WORK:
+- Retain relevant results.
+- Retain confirmed root causes and solutions.
+- Retain important architecture decisions.
+- Update the development state and remaining open tasks.
+
+KNOWLEDGE ROUTING:
+- Store project-specific knowledge in the project memory bank.
+- Store project-independent knowledge in the global memory bank.
+- Abstract cross-project knowledge before storing it globally.
+
+SECRECY:
+- Never store passwords, API keys, tokens or private keys.
+- Never store complete source files or local memory files.
+
+If memory is unavailable, continue working and report the limitation.
+Never claim that knowledge was recalled or retained unless a successful operation occurred.`;
   static readonly defaultInstruction = `Du verfugst uber ein dauerhaftes Gedachtnis uber NexMemory und Hindsight.
 
 Die aktive Nutzung dieses Gedachtnisses ist Bestandteil deines Arbeitsablaufs.

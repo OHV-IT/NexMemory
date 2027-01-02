@@ -1,5 +1,12 @@
 # NexMemory
 
+[![Visual Studio Marketplace](https://img.shields.io/badge/VS%20Marketplace-NexMemory-blue)](https://marketplace.visualstudio.com/)
+
+NexMemory provides project-scoped and global AI memory through a self-hosted
+Hindsight server. It includes native VS Code language model tools, a central
+MCP bridge, cache synchronization, offline drafts, recall/retain/reflect
+routing, and a German/English settings experience.
+
 NexMemory ist eine eigenständige deutsche Visual-Studio-Code-Erweiterung für projektbezogene KI-Erinnerungen über einen selbst gehosteten Hindsight-Server.
 
 ## Installation

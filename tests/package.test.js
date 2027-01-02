@@ -9,6 +9,16 @@ test('Erweiterungsmanifest enthält Extension-ID und Startversion', () => {
   assert.deepEqual(pkg.extensionKind, ['workspace']);
 });
 
+test('Marketplace-Metadaten sind vollständig', () => {
+  const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+  assert.equal(pkg.author.name, 'Ronny Grobel');
+  assert.equal(pkg.license, 'MIT');
+  assert.equal(pkg.repository.type, 'git');
+  assert.equal(pkg.repository.url, 'https://github.com/OHV-IT/NexMemory.git');
+  assert.equal(pkg.homepage, 'https://github.com/OHV-IT/NexMemory');
+  assert.equal(pkg.bugs.url, 'https://github.com/OHV-IT/NexMemory/issues');
+});
+
 test('Globale Speicherbank ist standardmäßig geschützt', () => {
   const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
   assert.equal(pkg.contributes.configuration.properties['nexMemory.globalMemory.protected'].default, true);

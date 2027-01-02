@@ -421,6 +421,7 @@ export class ExtensionController {
   }
 
   private registerLanguageModelTools(): void {
+    if (!vscode.lm || typeof vscode.lm.registerTool !== 'function') return;
     for (const tool of this.lmToolDisposables) tool.dispose();
     this.lmToolDisposables.length = 0;
 
@@ -991,7 +992,11 @@ export class ExtensionController {
   }
 
   getAgentInstruction(): string {
-    return this.configuration.get<string>('agentInstructions.text', this.hookInstaller.readInstruction());
+    const saved = this.configuration.get<string>('agentInstructions.text', '');
+    if (saved.trim()) return saved;
+    return this.configuration.get<string>('memory.language', 'de') === 'en'
+      ? HookInstaller.defaultInstructionEnglish
+      : this.hookInstaller.readInstruction();
   }
 
   async saveAgentInstruction(value: string): Promise<string> {
@@ -1000,8 +1005,10 @@ export class ExtensionController {
   }
 
   async resetAgentInstruction(): Promise<void> {
-    await this.configuration.update('agentInstructions.text', HookInstaller.defaultInstruction);
-    this.hookInstaller.installInstruction(HookInstaller.defaultInstruction);
+    const language = this.configuration.get<string>('memory.language', 'de');
+    const instruction = language === 'en' ? HookInstaller.defaultInstructionEnglish : HookInstaller.defaultInstruction;
+    await this.configuration.update('agentInstructions.text', instruction);
+    this.hookInstaller.installInstruction(instruction);
   }
 
   async removeHooks(): Promise<void> {

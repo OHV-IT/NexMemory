@@ -1,10 +1,36 @@
 {
   "name": "nexmemory",
   "displayName": "NexMemory",
-  "description": "Projektbezogene KI-Erinnerungen mit einem zentralen Hindsight-Server",
-  "version": "0.3.10",
+  "description": "Project-scoped AI memory for Visual Studio Code with Hindsight, MCP tools and secure memory banks.",
+  "version": "0.3.12",
   "publisher": "nexsuite",
+  "author": {
+    "name": "Ronny Grobel",
+    "url": "https://github.com/OHV-IT"
+  },
   "license": "MIT",
+  "homepage": "https://github.com/OHV-IT/NexMemory",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/OHV-IT/NexMemory.git"
+  },
+  "bugs": {
+    "url": "https://github.com/OHV-IT/NexMemory/issues"
+  },
+  "qna": "https://github.com/OHV-IT/NexMemory/issues",
+  "keywords": [
+    "hindsight",
+    "memory",
+    "mcp",
+    "ai",
+    "copilot",
+    "project memory",
+    "knowledge"
+  ],
+  "galleryBanner": {
+    "color": "#181818",
+    "theme": "dark"
+  },
   "extensionKind": [
     "workspace"
   ],
@@ -312,6 +338,8 @@
         },
         "nexMemory.memory.language": {
           "type": "string",
+          "enum": ["de", "en"],
+          "enumDescriptions": ["Deutsch", "English"],
           "default": "de",
           "scope": "window",
           "description": "Standard-Sprache"
