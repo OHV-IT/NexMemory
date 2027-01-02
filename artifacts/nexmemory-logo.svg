@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="nFill" x1="158" y1="820" x2="866" y2="204" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1234A8"/>
+      <stop offset="0.28" stop-color="#174FCF"/>
+      <stop offset="0.52" stop-color="#1677E7"/>
+      <stop offset="0.76" stop-color="#1BAAE9"/>
+      <stop offset="1" stop-color="#55DCF4"/>
+    </linearGradient>
+    <linearGradient id="foldLight" x1="330" y1="170" x2="694" y2="854" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF" stop-opacity="0.34"/>
+      <stop offset="0.48" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.24"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Folded ribbon mark -->
+  <g>
+    <path d="M170 234C170 204.176 194.176 180 224 180H278C307.824 180 332 204.176 332 234V790C332 819.824 307.824 844 278 844H224C194.176 844 170 819.824 170 790V234Z" fill="#123CC2"/>
+
+    <path d="M332 180H454C475.405 180 495.487 190.172 507.437 207.3L694 474.72V621.0L438.532 255.12C427.677 239.578 409.999 230 391.255 230H332V180Z" fill="url(#nFill)"/>
+
+    <path d="M332 180H454C475.405 180 495.487 190.172 507.437 207.3L694 474.72V621L438.532 255.12C427.677 239.578 409.999 230 391.255 230H332V180Z" fill="url(#foldLight)"/>
+
+    <path d="M332 790L694 268V844H332V790Z" fill="url(#nFill)"/>
+
+    <path d="M692 234C692 204.176 716.176 180 746 180H800C829.824 180 854 204.176 854 234V790C854 819.824 829.824 844 800 844H746C716.176 844 692 819.824 692 790V234Z" fill="#20BFE8"/>
+
+    <path d="M332 230H392L692 668V844H630L332 440V230Z" fill="#1473DE" fill-opacity="0.62"/>
+  </g>
+
+  <!-- Left memory bus -->
+  <g stroke="#174EC4" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M170 350H112V296H72"/>
+    <path d="M170 512H96"/>
+    <path d="M170 674H112V728H72"/>
+  </g>
+  <g fill="#F7FBFF" stroke="#174EC4" stroke-width="10">
+    <circle cx="72" cy="296" r="21"/>
+    <circle cx="96" cy="512" r="21"/>
+    <circle cx="72" cy="728" r="21"/>
+  </g>
+
+  <!-- Right memory bus -->
+  <g stroke="#31C9EE" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M854 350H912V296H952"/>
+    <path d="M854 512H928"/>
+    <path d="M854 674H912V728H952"/>
+  </g>
+  <g fill="#F7FBFF" stroke="#31C9EE" stroke-width="10">
+    <circle cx="952" cy="296" r="21"/>
+    <circle cx="928" cy="512" r="21"/>
+    <circle cx="952" cy="728" r="21"/>
+  </g>
+
+  <!-- Subtle internal memory nodes -->
+  <g fill="#FFFFFF" fill-opacity="0.82">
+    <circle cx="251" cy="512" r="9"/>
+    <circle cx="773" cy="512" r="9"/>
+  </g>
+  <g stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" stroke-opacity="0.58">
+    <path d="M251 512H332"/>
+    <path d="M692 512H773"/>
+  </g>
+</svg>
