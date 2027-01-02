@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Retain-Anfragen werden nach Server- oder Netzwerkfehlern nicht automatisch wiederholt, um doppelte Speicherungen bei unbekanntem Status zu vermeiden.
+
 ## 0.3.13
 
 - Getrennte konfigurierbare Timeout-Werte für Verbindung, API, Recall, Retain, Reflect und Statusabfragen.

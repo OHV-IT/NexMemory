@@ -116,6 +116,30 @@ test('Asynchrone Retain-Operation kann über Operationsstatus geprüft werden', 
   }
 });
 
+test('Retain wiederholt bei Server- und Netzwerkfehlern keine möglicherweise erfolgte Speicherung', async () => {
+  const HindsightClient = loadClient();
+  const originalFetch = global.fetch;
+  const client = new HindsightClient(
+    { id: 'test', name: 'Test', serverUrl: 'http://localhost:8888', apiBasePath: '/v1/default', mcpBasePath: '/mcp', authMethod: 'none', timeout: 1000, maxRetries: 2, enabled: true },
+    { get: async () => undefined },
+    { warn() {}, error() {}, debug() {}, trace() {} }
+  );
+  try {
+    for (const fail of [
+      async () => new Response('error', { status: 500 }),
+      async () => { throw new Error('connection lost'); }
+    ]) {
+      let calls = 0;
+      global.fetch = async (...args) => { calls++; return fail(...args); };
+      const result = await client.retain('project', 'synthetic memory');
+      assert.equal(result.ok, false);
+      assert.equal(calls, 1);
+    }
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
 test('Reflect verwendet validiertes Budget und Retain item-Array', async () => {
   const HindsightClient = loadClient();
   const originalFetch = global.fetch;

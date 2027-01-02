@@ -66,7 +66,7 @@ export class HindsightClient {
     return temporary.request<T>(path, init, timeoutMs);
   }
 
-  async request<T>(path: string, init: RequestInit = {}, timeoutMs?: number): Promise<RequestResult<T>> {
+  async request<T>(path: string, init: RequestInit = {}, timeoutMs?: number, allowRetry = true): Promise<RequestResult<T>> {
     if (!/^https?:\/\//i.test(this.profile.serverUrl)) {
       return { ok: false, error: 'Keine gültige Server-Adresse konfiguriert' };
     }
@@ -89,7 +89,7 @@ export class HindsightClient {
       }
     }
     this.logger.trace(`Hindsight-Request-Details: ${method} ${url}${requestStructure}`);
-    let remaining = Math.max(0, this.profile.maxRetries);
+    let remaining = allowRetry ? Math.max(0, this.profile.maxRetries) : 0;
     while (true) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs ?? 30000);
@@ -272,7 +272,7 @@ export class HindsightClient {
         async: asyncRetain,
         ...(asyncRetain ? { operation_id: operationId } : {})
       })
-    }, options?.timeoutMs ?? 180000);
+    }, options?.timeoutMs ?? 180000, false);
     if (asyncRetain) {
       const data = result.data as { operation_id?: string; operation_ids?: string[] } | undefined;
       return { ...result, operationId: data?.operation_id ?? data?.operation_ids?.[0] ?? operationId };

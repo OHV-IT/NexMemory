@@ -7587,7 +7587,7 @@ var HindsightClient = class _HindsightClient {
     const temporary = new _HindsightClient(profile, this.secrets, this.logger, this.apiKeyOverride);
     return temporary.request(path4, init, timeoutMs);
   }
-  async request(path4, init = {}, timeoutMs) {
+  async request(path4, init = {}, timeoutMs, allowRetry = true) {
     if (!/^https?:\/\//i.test(this.profile.serverUrl)) {
       return { ok: false, error: "Keine g\xFCltige Server-Adresse konfiguriert" };
     }
@@ -7610,7 +7610,7 @@ var HindsightClient = class _HindsightClient {
       }
     }
     this.logger.trace(`Hindsight-Request-Details: ${method} ${url2}${requestStructure}`);
-    let remaining = Math.max(0, this.profile.maxRetries);
+    let remaining = allowRetry ? Math.max(0, this.profile.maxRetries) : 0;
     while (true) {
       const controller2 = new AbortController();
       const timer = setTimeout(() => controller2.abort(), timeoutMs ?? 3e4);
@@ -7776,7 +7776,7 @@ var HindsightClient = class _HindsightClient {
         async: asyncRetain,
         ...asyncRetain ? { operation_id: operationId } : {}
       })
-    }, options?.timeoutMs ?? 18e4);
+    }, options?.timeoutMs ?? 18e4, false);
     if (asyncRetain) {
       const data = result.data;
       return { ...result, operationId: data?.operation_id ?? data?.operation_ids?.[0] ?? operationId };
