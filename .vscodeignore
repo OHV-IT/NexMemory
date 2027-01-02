@@ -2,6 +2,7 @@
 .github/**
 .vscode/**
 .vsix-scan/**
+.release-source/**
 node_modules/**
 tests/**
 src/**

@@ -1,4 +1,6 @@
-const yauzl = require('yauzl');
+const path = require('node:path');
+const { createRequire } = require('node:module');
+const yauzl = createRequire(path.resolve('package.json'))('yauzl');
 
 const filename = process.argv[2];
 if (!filename) throw new Error('VSIX filename required');

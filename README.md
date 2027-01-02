@@ -87,3 +87,9 @@ erst nach erfolgreichem Build samt Tag gepusht. Geschützte Branches müssen
 den Push durch `GITHUB_TOKEN` erlauben, andernfalls schlägt der Release
 ohne Umgehung des Branch-Schutzes fehl. Die Release-Notizen stammen aus dem
 passenden Abschnitt in `CHANGELOG.md`.
+
+Die VSIX und ihre SHA256-Datei werden einzeln als Release-Assets hochgeladen.
+Für ein bereits vorhandenes Tag kann `current` erneut ausgeführt werden, um
+fehlende Assets aus dem getaggten Quellstand zu ergänzen. Ein älteres Tag kann
+dabei im optionalen Feld `tag` angegeben werden. Eine vorhandene VSIX bleibt
+erhalten; ihre Prüfsumme wird anhand des vorhandenen Assets überprüft.

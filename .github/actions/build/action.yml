@@ -1,5 +1,12 @@
 name: Build and verify VSIX
 description: Install, lint, test, build and package the universal extension.
+inputs:
+  source:
+    description: Source directory to build
+    default: '.'
+  source-commit:
+    description: Commit of the source being built
+    default: ''
 runs:
   using: composite
   steps:
@@ -8,46 +15,54 @@ runs:
         node-version: '22'
         cache: npm
         cache-dependency-path: |
-          package-lock.json
+          ${{ inputs.source }}/package-lock.json
           .github/ci/package-lock.json
     - name: Install dependencies
       shell: bash
+      working-directory: ${{ inputs.source }}
       run: |
         npm ci
-        npm ci --prefix .github/ci
+        npm ci --prefix "$GITHUB_WORKSPACE/.github/ci"
     - name: Typecheck
       shell: bash
+      working-directory: ${{ inputs.source }}
       run: npm run typecheck
     - name: Lint
       shell: bash
-      run: node .github/ci/node_modules/eslint/bin/eslint.js --config .github/ci/eslint.config.cjs src tests esbuild.js
+      working-directory: ${{ inputs.source }}
+      run: node "$GITHUB_WORKSPACE/.github/ci/node_modules/eslint/bin/eslint.js" --config "$GITHUB_WORKSPACE/.github/ci/eslint.config.cjs" src tests esbuild.js
     - name: Test
       shell: bash
+      working-directory: ${{ inputs.source }}
       run: |
         set -o pipefail
-        mkdir -p artifacts
-        node --test --test-reporter=tap tests/*.test.js | tee artifacts/test-results.tap
+        mkdir -p "$GITHUB_WORKSPACE/artifacts"
+        node --test --test-reporter=tap tests/*.test.js | tee "$GITHUB_WORKSPACE/artifacts/test-results.tap"
     - name: Production build
       shell: bash
+      working-directory: ${{ inputs.source }}
       run: npm run compile
     - name: Package and verify
       shell: bash
+      working-directory: ${{ inputs.source }}
+      env:
+        SOURCE_COMMIT: ${{ inputs.source-commit }}
       run: |
         set -euo pipefail
         version=$(node -p "require('./package.json').version")
-        npx --no-install vsce package --no-dependencies --out "artifacts/nexmemory-${version}.vsix"
-        node .github/scripts/verify-vsix.cjs "artifacts/nexmemory-${version}.vsix"
+        npx --no-install vsce package --no-dependencies --out "$GITHUB_WORKSPACE/artifacts/nexmemory-${version}.vsix"
+        node "$GITHUB_WORKSPACE/.github/scripts/verify-vsix.cjs" "$GITHUB_WORKSPACE/artifacts/nexmemory-${version}.vsix"
         mkdir -p .vsix-scan
-        unzip -q "artifacts/nexmemory-${version}.vsix" -d .vsix-scan
-        npx --no-install secretlint --secretlintrc .github/ci/secretlintrc.json ".vsix-scan/extension/**/*"
-        (cd artifacts && sha256sum "nexmemory-${version}.vsix" > "nexmemory-${version}.vsix.sha256")
+        unzip -q "$GITHUB_WORKSPACE/artifacts/nexmemory-${version}.vsix" -d .vsix-scan
+        npx --no-install secretlint --secretlintrc "$GITHUB_WORKSPACE/.github/ci/secretlintrc.json" ".vsix-scan/extension/**/*"
+        (cd "$GITHUB_WORKSPACE/artifacts" && sha256sum "nexmemory-${version}.vsix" > "nexmemory-${version}.vsix.sha256")
         {
           echo "Version: $version"
-          echo "Commit: $(git rev-parse HEAD)"
+          echo "Commit: ${SOURCE_COMMIT:-$(git rev-parse HEAD)}"
           echo "Node: $(node --version)"
           echo "Runner: ${RUNNER_OS:-local} ${RUNNER_ARCH:-unknown}"
           echo "Built UTC: $(date -u +%FT%TZ)"
-        } > artifacts/build-info.txt
+        } > "$GITHUB_WORKSPACE/artifacts/build-info.txt"
     - name: Upload build artifacts
       uses: actions/upload-artifact@v4
       with:

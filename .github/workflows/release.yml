@@ -16,6 +16,10 @@ on:
           - major
           - current
           - prerelease
+      tag:
+        description: Optional existing tag to repair (current operation only)
+        required: false
+        type: string
 permissions:
   contents: write
 concurrency:
@@ -36,6 +40,7 @@ jobs:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
           OPERATION: ${{ inputs.operation }}
+          REQUESTED_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
           if [[ "$EVENT" == workflow_dispatch && "$REF_TYPE" != branch ]]; then
@@ -53,12 +58,16 @@ jobs:
           fi
           version=$(node -p "require('./package.json').version")
           tag="v$version"
+          if [[ "$EVENT" == workflow_dispatch && -n "$REQUESTED_TAG" ]]; then
+            if [[ "$OPERATION" != current || ! "$REQUESTED_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error::A valid existing tag can only be selected with current"
+              exit 1
+            fi
+            tag="$REQUESTED_TAG"
+          fi
           if [[ "$EVENT" == push && "$REF_NAME" != "$tag" ]]; then
             echo "::error::Tag $REF_NAME does not match package version $version"
             exit 1
-          fi
-          if [[ "$EVENT" != workflow_dispatch || "$OPERATION" != build ]]; then
-            node .github/scripts/release-notes.cjs "$version"
           fi
           if [[ "$EVENT" == workflow_dispatch && "$OPERATION" =~ ^(patch|minor|major|prerelease)$ ]]; then
             git config user.name "github-actions[bot]"
@@ -66,23 +75,73 @@ jobs:
             git add package.json package-lock.json CHANGELOG.md
             git commit -m "chore: release $tag" -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
           fi
+          source=.
+          source_commit=$(git rev-parse HEAD)
+          if [[ "$EVENT" == workflow_dispatch && "$OPERATION" == current ]]; then
+            remote_tag=$(git ls-remote --tags origin "refs/tags/$tag")
+            if [[ -n "$remote_tag" ]]; then
+              git fetch --no-tags origin "refs/tags/$tag"
+              source_commit=$(git rev-parse 'FETCH_HEAD^{commit}')
+              mkdir .release-source
+              git archive "$source_commit" | tar -x -C .release-source
+              cp .vscodeignore .release-source/.vscodeignore
+              tagged_version=$(node -p "require('./.release-source/package.json').version")
+              if [[ "v$tagged_version" != "$tag" ]]; then
+                echo "::error::Existing tag manifest version does not match $tag"
+                exit 1
+              fi
+              version="$tagged_version"
+              source=.release-source
+            elif [[ -n "$REQUESTED_TAG" ]]; then
+              echo "::error::Requested tag $tag does not exist"
+              exit 1
+            fi
+          fi
+          if [[ "$EVENT" != workflow_dispatch || "$OPERATION" != build ]]; then
+            if [[ "$source" == . ]]; then
+              node .github/scripts/release-notes.cjs "$version"
+            else
+              (cd "$source" && node "$GITHUB_WORKSPACE/.github/scripts/release-notes.cjs" "$version")
+              cp "$source/release-notes.md" release-notes.md
+            fi
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "source=$source" >> "$GITHUB_OUTPUT"
+          echo "source_commit=$source_commit" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/build
+        with:
+          source: ${{ steps.version.outputs.source }}
+          source-commit: ${{ steps.version.outputs.source_commit }}
       - name: Push version and tag after successful build
         if: github.event_name == 'workflow_dispatch' && inputs.operation != 'build'
         shell: bash
         env:
           BRANCH: ${{ github.ref_name }}
           TAG: ${{ steps.version.outputs.tag }}
+          OPERATION: ${{ inputs.operation }}
+          SOURCE_COMMIT: ${{ steps.version.outputs.source_commit }}
         run: |
           set -euo pipefail
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
-            echo "::error::Tag $TAG already exists"
-            exit 1
+          remote_tag=$(git ls-remote --tags origin "refs/tags/$TAG")
+          if [[ -n "$remote_tag" ]]; then
+            if [[ "$OPERATION" != current ]]; then
+              echo "::error::Tag $TAG already exists"
+              exit 1
+            fi
+            git fetch --no-tags origin "refs/tags/$TAG"
+            if [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" != "$SOURCE_COMMIT" ]]; then
+              echo "::error::Tag $TAG changed during the build"
+              exit 1
+            fi
+          else
+            if [[ "$SOURCE_COMMIT" != "$(git rev-parse HEAD)" ]]; then
+              echo "::error::Tag $TAG disappeared during the build"
+              exit 1
+            fi
+            git tag "$TAG"
+            git push --atomic origin "HEAD:refs/heads/$BRANCH" "refs/tags/$TAG"
           fi
-          git tag "$TAG"
-          git push --atomic origin "HEAD:refs/heads/$BRANCH" "refs/tags/$TAG"
       - name: Publish and verify release assets
         if: github.event_name == 'push' || inputs.operation != 'build'
         shell: bash
@@ -92,14 +151,4 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          args=()
-          if [[ "$VERSION" == *-* ]]; then args+=(--prerelease); fi
-          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file release-notes.md "${args[@]}" \
-            "artifacts/nexmemory-${VERSION}.vsix" "artifacts/nexmemory-${VERSION}.vsix.sha256"
-          gh release view "$TAG" --json assets --jq '.assets[].name' > release-assets.txt
-          grep -Fx "nexmemory-${VERSION}.vsix" release-assets.txt
-          grep -Fx "nexmemory-${VERSION}.vsix.sha256" release-assets.txt
-          mkdir verified-release
-          gh release download "$TAG" --dir verified-release --pattern "nexmemory-${VERSION}.vsix*"
-          cmp "artifacts/nexmemory-${VERSION}.vsix.sha256" "verified-release/nexmemory-${VERSION}.vsix.sha256"
-          (cd verified-release && sha256sum --check "nexmemory-${VERSION}.vsix.sha256")
+          node .github/scripts/publish-release.cjs
