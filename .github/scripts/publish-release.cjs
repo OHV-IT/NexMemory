@@ -30,7 +30,7 @@ async function publishRelease({ version, tag, getRelease, gh, artifactDir }) {
 
   let release = await getRelease();
   if (!release) {
-    const args = ['release', 'create', tag, '--verify-tag', '--title', tag, '--notes-file', 'release-notes.md'];
+    const args = ['release', 'create', tag, '--verify-tag', '--draft', '--title', tag, '--notes-file', 'release-notes.md'];
     if (version.includes('-')) args.push('--prerelease');
     gh(args);
     release = await getRelease();
@@ -40,6 +40,9 @@ async function publishRelease({ version, tag, getRelease, gh, artifactDir }) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'nexmemory-release-assets-'));
   try {
     const existing = new Map(release.assets.map(asset => [asset.name, asset]));
+    if (release.immutable && (!existing.has(name) || !existing.has(checksumName))) {
+      throw new Error('Published release is immutable and missing required assets; publish a new version instead');
+    }
     let expectedHash = hashFile(vsix);
     if (existing.has(name)) {
       gh(['release', 'download', tag, '--dir', temp, '--pattern', name]);
@@ -57,6 +60,7 @@ async function publishRelease({ version, tag, getRelease, gh, artifactDir }) {
       updateChecksum = fs.readFileSync(path.join(temp, checksumName), 'utf8') !== expectedChecksum;
     }
     if (updateChecksum) {
+      if (release.immutable) throw new Error('Published release is immutable and its checksum cannot be replaced');
       const uploadDir = path.join(temp, 'upload');
       fs.mkdirSync(uploadDir);
       const uploadFile = path.join(uploadDir, checksumName);
@@ -81,9 +85,41 @@ async function publishRelease({ version, tag, getRelease, gh, artifactDir }) {
         fs.readFileSync(path.join(verifyDir, checksumName), 'utf8') !== expectedChecksum) {
       throw new Error('Downloaded release assets failed SHA256 verification');
     }
+    if (release.draft) {
+      gh(['release', 'edit', tag, '--draft=false']);
+      release = await getRelease();
+      if (!release || release.draft || !Array.isArray(release.assets) ||
+          ![name, checksumName].every(assetName => release.assets.some(item =>
+            item.name === assetName && item.state === 'uploaded' && item.size > 0))) {
+        throw new Error('Published release or its assets could not be verified through GitHub API');
+      }
+    }
     console.log(`Verified release assets: ${name}, ${checksumName}`);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
+  }
+}
+
+async function getReleaseFromApi({ base, repository, tag, token, fetchImpl = fetch }) {
+  const headers = {
+    Accept: 'application/vnd.github+json',
+    Authorization: `Bearer ${token}`,
+    'X-GitHub-Api-Version': '2022-11-28',
+    'User-Agent': 'NexMemory-release'
+  };
+  const response = await fetchImpl(`${base}/repos/${repository}/releases/tags/${encodeURIComponent(tag)}`, { headers });
+  if (response.status !== 404) {
+    if (!response.ok) throw new Error(`GitHub release API returned HTTP ${response.status}`);
+    return response.json();
+  }
+  for (let page = 1; ; page++) {
+    const drafts = await fetchImpl(`${base}/repos/${repository}/releases?per_page=100&page=${page}`, { headers });
+    if (!drafts.ok) throw new Error(`GitHub releases API returned HTTP ${drafts.status}`);
+    const items = await drafts.json();
+    if (!Array.isArray(items)) throw new Error('GitHub releases API returned invalid data');
+    const found = items.find(item => item.draft === true && item.tag_name === tag);
+    if (found) return found;
+    if (items.length < 100) return null;
   }
 }
 
@@ -93,19 +129,7 @@ async function main() {
     throw new Error('VERSION, TAG, GITHUB_REPOSITORY and GH_TOKEN are required');
   }
   const base = process.env.GITHUB_API_URL || 'https://api.github.com';
-  const getRelease = async () => {
-    const response = await fetch(`${base}/repos/${repository}/releases/tags/${encodeURIComponent(tag)}`, {
-      headers: {
-        Accept: 'application/vnd.github+json',
-        Authorization: `Bearer ${token}`,
-        'X-GitHub-Api-Version': '2022-11-28',
-        'User-Agent': 'NexMemory-release'
-      }
-    });
-    if (response.status === 404) return null;
-    if (!response.ok) throw new Error(`GitHub release API returned HTTP ${response.status}`);
-    return response.json();
-  };
+  const getRelease = () => getReleaseFromApi({ base, repository, tag, token });
   await publishRelease({
     version,
     tag,
@@ -122,4 +146,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { publishRelease };
+module.exports = { publishRelease, getReleaseFromApi };

@@ -5,9 +5,26 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
-const { publishRelease } = require('../.github/scripts/publish-release.cjs');
+const { publishRelease, getReleaseFromApi } = require('../.github/scripts/publish-release.cjs');
 
 const script = path.resolve('.github/scripts/release-notes.cjs');
+
+test('draft release lookup searches paginated GitHub API results', async () => {
+  const calls = [];
+  const release = await getReleaseFromApi({
+    base: 'https://api.example.invalid', repository: 'owner/repo', tag: 'v1.2.3', token: 'test-token',
+    fetchImpl: async url => {
+      calls.push(url);
+      if (url.includes('/tags/')) return { status: 404 };
+      const items = url.endsWith('page=1')
+        ? Array.from({ length: 100 }, (_, i) => ({ draft: true, tag_name: `other-${i}` }))
+        : [{ draft: true, tag_name: 'v1.2.3', assets: [] }];
+      return { ok: true, json: async () => items };
+    }
+  });
+  assert.equal(release.tag_name, 'v1.2.3');
+  assert.equal(calls.length, 3);
+});
 
 test('release notes extract only the exact requested changelog section', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nexmemory-release-'));
@@ -25,7 +42,7 @@ test('release notes extract only the exact requested changelog section', () => {
   }
 });
 
-function releaseHarness(t, initialAssets, releaseExists = true) {
+function releaseHarness(t, initialAssets, releaseExists = true, options = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nexmemory-assets-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const name = 'nexmemory-1.2.3.vsix';
@@ -36,13 +53,21 @@ function releaseHarness(t, initialAssets, releaseExists = true) {
   const remote = new Map(Object.entries(initialAssets));
   const calls = [];
   let apiCalls = 0;
+  let draft = options.draft ?? false;
+  let immutable = options.immutable ?? false;
   const gh = args => {
     calls.push(args);
     if (args[1] === 'create') {
       releaseExists = true;
+      draft = args.includes('--draft');
     } else if (args[1] === 'upload') {
+      if (immutable && !draft) throw new Error('Cannot upload to immutable release');
       const file = args[3];
       remote.set(path.basename(file), fs.readFileSync(file, 'utf8'));
+    } else if (args[1] === 'edit') {
+      assert.ok(args.includes('--draft=false'));
+      draft = false;
+      immutable = true;
     } else if (args[1] === 'download') {
       const dest = args[args.indexOf('--dir') + 1];
       for (let i = 0; i < args.length; i++) {
@@ -59,6 +84,8 @@ function releaseHarness(t, initialAssets, releaseExists = true) {
   const getRelease = async () => {
     apiCalls++;
     return releaseExists ? {
+      draft,
+      immutable,
       assets: [...remote].map(([asset, data]) => ({ name: asset, state: 'uploaded', size: Buffer.byteLength(data) }))
     } : null;
   };
@@ -76,7 +103,31 @@ test('new release uploads VSIX and checksum directly and verifies assets through
   const uploads = h.calls.filter(args => args[1] === 'upload');
   assert.deepEqual(uploads.map(args => path.basename(args[3])), [h.name, `${h.name}.sha256`]);
   assert.ok(h.getApiCalls() >= 3);
-  assert.ok(h.calls.some(args => args[1] === 'create' && !args.some(arg => arg.endsWith('.vsix'))));
+  assert.ok(h.calls.some(args => args[1] === 'create' && args.includes('--draft') && !args.some(arg => arg.endsWith('.vsix'))));
+  const publishIndex = h.calls.findIndex(args => args[1] === 'edit');
+  assert.ok(publishIndex > h.calls.findLastIndex(args => args[1] === 'download'));
+});
+
+test('existing draft is completed and published only after asset verification', async t => {
+  const h = releaseHarness(t, {}, true, { draft: true });
+  await h.publish();
+  assert.ok(!h.calls.some(args => args[1] === 'create'));
+  assert.ok(h.calls.some(args => args[1] === 'edit' && args.includes('--draft=false')));
+});
+
+test('immutable published release with missing assets is not modified', async t => {
+  const h = releaseHarness(t, {}, true, { immutable: true });
+  await assert.rejects(h.publish(), /immutable.*missing required assets/);
+  assert.ok(!h.calls.some(args => args[1] === 'upload' || args[1] === 'edit'));
+});
+
+test('immutable published release with outdated checksum is not modified', async t => {
+  const h = releaseHarness(t, {
+    'nexmemory-1.2.3.vsix': 'previous VSIX',
+    'nexmemory-1.2.3.vsix.sha256': 'obsolete\n'
+  }, true, { immutable: true });
+  await assert.rejects(h.publish(), /immutable.*checksum cannot be replaced/);
+  assert.ok(!h.calls.some(args => args[1] === 'upload' || args[1] === 'edit'));
 });
 
 test('existing release gains missing VSIX and an outdated checksum is replaced', async t => {
