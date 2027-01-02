@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.17
+
+- Dauerhaft konfigurierbare KI-Anbindung für Projektanalysen mit OpenAI-kompatiblen APIs, Ollama, oMLX, vLLM, GoModel, Bifrost, VS Code Language Models und statischer Analyse.
+- Wiederverwendbare KI-Profile mit SecretStorage-API-Key und getrennten Modellzuordnungen für Projektanalyse, inkrementelle Analyse, Klassifizierung und Zusammenfassungen.
+- Projektinitialisierung verwendet kein Modellauswahlfenster mehr und greift nur auf das konfigurierte Standardmodell zurück.
+
 ## 0.3.16
 
 - Neues NexMemory-Logo mit Cobalt-, Azure- und Cyan-Farbverlauf als Marketplace- und Extension-Symbol integriert.

@@ -16,6 +16,7 @@ import { normalizeRecallBudget, RecallBudget } from '../hindsight/RecallBudget';
 import { createHash, randomUUID } from 'node:crypto';
 import { CentralMcpServer } from '../mcp/CentralMcpServer';
 import { ProjectInitializationService, ProjectInitializationOptions, ProjectInitializationState, ProjectInitializationCallbacks } from '../projects/ProjectInitializationService';
+import { AIConnectionService, AIProfile, AIRole, AIModel } from '../ai/AIConnectionService';
 
 interface BankConfigBackup {
   id: string;
@@ -62,6 +63,7 @@ export class ExtensionController {
   private readonly lmToolDisposables: vscode.Disposable[] = [];
   private readonly projectInitialization: ProjectInitializationService;
   private readonly globalInitialization: ProjectInitializationService;
+  private readonly aiConnections: AIConnectionService;
   private approvedGlobalKnowledge: string[] = [];
   private readonly centralToolStats = new Map<string, {
     bankId?: string;
@@ -81,22 +83,14 @@ export class ExtensionController {
     this.mcpProvider = new McpDefinitionProvider();
     this.activity = new ActivityLog(context);
     this.cache = new CacheService(context);
+    this.aiConnections = new AIConnectionService(context);
     const initializationCallbacks: ProjectInitializationCallbacks = {
       getTargets: () => this.initializationTargets(),
       analyzeFile: async (model, facts) => {
-        const [selected] = await vscode.lm.selectChatModels({ id: model });
-        if (!selected) throw new Error('Das ausgewählte Analysemodell ist nicht verfügbar.');
-        const response = await selected.sendRequest([
-          vscode.LanguageModelChatMessage.User(
-            `Describe only the supplied aggregate file statistics. Do not invent details. No source code is provided.\n${facts}`
-          )
-        ]);
-        let text = '';
-        for await (const part of response.text) {
-          text += part;
-          if (text.length > 12000) throw new Error('Die Modellantwort ist zu lang.');
-        }
-        return text;
+        const profile = this.aiConnections.getActiveProfile();
+        if (!profile) throw new Error('Kein KI-Profil für die Projektanalyse konfiguriert.');
+        return this.aiConnections.complete(profile, 'project',
+          `Describe only the supplied aggregate project file statistics. Do not invent details.\n${facts}`);
       },
       getGlobalKnowledge: async () => {
         const approved = this.approvedGlobalKnowledge;
@@ -146,7 +140,14 @@ export class ExtensionController {
       getInitializationState: () => this.projectInitialization.getState(),
       getGlobalInitializationState: () => this.globalInitialization.getState(),
       getInitializationDefaults: () => this.context.globalState.get<Partial<ProjectInitializationOptions>>('nexMemory.projectInitialization.defaults') ?? {},
-      getInitializationModels: async () => (await vscode.lm.selectChatModels()).map(model => ({ id: model.id, name: model.name })),
+      getAIProfiles: () => this.aiConnections.getProfiles(),
+      getActiveAIProfile: () => this.aiConnections.getActiveProfile(),
+      saveAIProfiles: (profiles, activeId) => this.aiConnections.saveProfiles(profiles, activeId),
+      setAIApiKey: (profileId, value) => this.aiConnections.setApiKey(profileId, value),
+      removeAIApiKey: profileId => this.aiConnections.removeApiKey(profileId),
+      listAIModels: profile => this.aiConnections.listModels(profile),
+      testAIConnection: profile => this.aiConnections.testConnection(profile),
+      testAIModel: (profile, role) => this.aiConnections.testModel(profile, role),
       previewInitialization: async options => {
         if (!vscode.workspace.isTrusted) throw new Error('Die Projektanalyse erfordert einen vertrauenswürdigen Workspace.');
         return this.projectInitialization.preview(
@@ -323,7 +324,10 @@ export class ExtensionController {
     if (['running', 'paused'].includes(this.projectInitialization.getState().status)) throw new Error('Eine Projektanalyse läuft bereits.');
     const project = this.projects[0];
     if (!project?.bankId) throw new Error('Keine Projektspeicherbank zugeordnet.');
-    if (!input.model?.trim()) throw new Error('Bitte ein verfügbares Analysemodell auswählen.');
+    const aiProfile = this.aiConnections.getActiveProfile();
+    if (!aiProfile) throw new Error('Keine feste KI-Anbindung für die Projektanalyse konfiguriert. Öffnen Sie Einstellungen → KI-Anbindung → Projektanalyse.');
+    const fixedModel = aiProfile.provider === 'static' ? 'static' : this.aiConnections.modelFor(aiProfile, 'project');
+    if (!fixedModel) throw new Error('Das konfigurierte Projektanalysemodell fehlt. Öffnen Sie Einstellungen → KI-Anbindung → Projektanalyse.');
     if (input.bankId && input.bankId !== project.bankId) throw new Error('Die Zielbank entspricht nicht der aktuellen Projektbank.');
     if (input.globalKnowledge || input.categories?.length) {
       throw new Error('Eine gewählte Analyseoption ist noch nicht verfügbar.');
@@ -331,7 +335,7 @@ export class ExtensionController {
     const options: ProjectInitializationOptions = {
       projectName: project.name,
       bankId: project.bankId,
-      model: input.model,
+      model: fixedModel,
       intensity: input.intensity === 'quick' || input.intensity === 'deep' ? input.intensity : 'standard',
       categories: [],
       excludePatterns: input.excludePatterns ?? [],

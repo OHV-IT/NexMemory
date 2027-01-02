@@ -175,13 +175,20 @@ test('Projektinitialisierung nutzt das ausgewählte Modell ohne rohe Konfigurati
     };
     h.controller.profiles = [profile];
     h.controller.projects = [{ name: 'Example', bankId: 'project' }];
-    await h.controller.startProjectInitialization({ model: 'selected-model', intensity: 'quick' });
+    await h.controller.aiConnections.saveProfiles([{
+      id: 'static', name: 'Static', provider: 'static', serverUrl: '', auth: 'none',
+      model: 'static', roleModels: { project: 'static' }, contextWindow: 128000,
+      maxOutputTokens: 4096, temperature: 0.2, parallelRequests: 1, timeout: 120000, enabled: true
+    }], 'static');
+    let lmCalls = 0;
+    h.vscode.lm.selectChatModels = async () => { lmCalls++; return []; };
+    await h.controller.startProjectInitialization({ intensity: 'quick' });
     for (let i = 0; i < 100 && h.controller.projectInitialization.getState().status === 'running'; i++) {
       await new Promise(resolve => setTimeout(resolve, 10));
     }
     assert.equal(h.controller.projectInitialization.getState().status, 'completed',
       JSON.stringify(h.controller.projectInitialization.getState().errors));
-    assert.match(prompt, /File type: \.json/);
+    assert.equal(lmCalls, 0);
     assert.doesNotMatch(prompt, /synthetic-private-value|api_key/);
     const request = h.requests.find(item => item.method === 'POST');
     assert.ok(request);
@@ -191,6 +198,18 @@ test('Projektinitialisierung nutzt das ausgewählte Modell ohne rohe Konfigurati
     assert.equal(operations[0].status, 'completed');
     assert.ok(operations[0].operationId);
     assert.doesNotMatch(JSON.stringify(operations), /synthetic-private-value|api_key/);
+  } finally { h.cleanup(); }
+});
+
+test('Projektinitialisierung startet ohne feste KI-Anbindung nicht', async () => {
+  const h = harness(memento(), memento(), () => ({ status: 200, body: {} }));
+  try {
+    h.controller.projects = [{ name: 'Example', bankId: 'project' }];
+    await h.controller.aiConnections.saveProfiles([], '');
+    await assert.rejects(
+      h.controller.startProjectInitialization({ intensity: 'quick' }),
+      /Keine feste KI-Anbindung/
+    );
   } finally { h.cleanup(); }
 });
 

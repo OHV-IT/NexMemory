@@ -32,3 +32,5 @@ export interface BankInfo {
   description?: string;
   [key: string]: unknown;
 }
+
+export type { AIProvider, AIRole, AIProfile, AIModel } from './ai/AIConnectionService';

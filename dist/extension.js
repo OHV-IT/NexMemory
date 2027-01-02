@@ -7427,10 +7427,10 @@ __export(extension_exports, {
   deactivate: () => deactivate
 });
 module.exports = __toCommonJS(extension_exports);
-var vscode9 = __toESM(require("vscode"));
+var vscode10 = __toESM(require("vscode"));
 
 // src/core/ExtensionController.ts
-var vscode8 = __toESM(require("vscode"));
+var vscode9 = __toESM(require("vscode"));
 
 // src/configuration/ConfigurationService.ts
 var vscode = __toESM(require("vscode"));
@@ -8038,13 +8038,47 @@ var SettingsPanel = class {
       await this.sendState();
       return;
     }
-    if (request.type === "initializationModels") {
+    if (request.type === "saveAIProfiles" && Array.isArray(message.profiles)) {
+      const payload = message;
+      await this.callbacks.saveAIProfiles(payload.profiles, payload.activeId);
+      await this.sendState();
+      await this.panel?.webview.postMessage({ type: "notice", text: "KI-Anbindung gespeichert.", level: "success" });
+      return;
+    }
+    if (request.type === "setAIApiKey" && typeof message.profileId === "string") {
+      const value = await vscode5.window.showInputBox({
+        title: "NexMemory KI-API-Key",
+        prompt: "API-Key sicher in SecretStorage hinterlegen",
+        password: true,
+        ignoreFocusOut: true
+      });
+      if (value) await this.callbacks.setAIApiKey(message.profileId, value);
+      await this.sendState();
+      return;
+    }
+    if (request.type === "removeAIApiKey" && typeof message.profileId === "string") {
+      await this.callbacks.removeAIApiKey(message.profileId);
+      await this.sendState();
+      return;
+    }
+    if (request.type === "testAIConnection" && message.profile) {
+      const result = await this.callbacks.testAIConnection(message.profile);
+      await this.panel?.webview.postMessage({ type: "aiTestResult", result });
+      return;
+    }
+    if (request.type === "listAIModels" && message.profile) {
       try {
-        await this.panel?.webview.postMessage({ type: "initializationModels", models: await this.callbacks.getInitializationModels() });
+        const models = await this.callbacks.listAIModels(message.profile);
+        await this.panel?.webview.postMessage({ type: "aiModels", models });
       } catch (error62) {
-        await this.panel?.webview.postMessage({ type: "initializationModels", models: [] });
-        await this.panel?.webview.postMessage({ type: "notice", level: "error", text: error62 instanceof Error ? error62.message : "Modelle nicht verf\xFCgbar." });
+        await this.panel?.webview.postMessage({ type: "aiTestResult", result: { ok: false, models: [], error: error62 instanceof Error ? error62.message : "Modellliste konnte nicht geladen werden." } });
       }
+      return;
+    }
+    if (request.type === "testAIModel" && message.profile) {
+      const payload = message;
+      const result = await this.callbacks.testAIModel(payload.profile, payload.role ?? "project");
+      await this.panel?.webview.postMessage({ type: "aiTestResult", result });
       return;
     }
     if (request.type === "previewInitialization") {
@@ -8186,11 +8220,15 @@ var SettingsPanel = class {
     const cacheState = await this.callbacks.getCacheState();
     const agentInstruction = this.callbacks.getAgentInstruction();
     const centralToolDiagnostics = this.callbacks.getCentralToolDiagnostics();
+    const aiProfiles = this.callbacks.getAIProfiles();
+    const activeAIProfile = this.callbacks.getActiveAIProfile();
     await this.panel?.webview.postMessage({
       type: "state",
       state: {
         profiles,
         activeId,
+        aiProfiles,
+        activeAIProfileId: activeAIProfile?.id ?? "",
         projects,
         version: this.callbacks.getVersion(),
         projectInitialization: this.callbacks.getInitializationState(),
@@ -8263,10 +8301,11 @@ var SettingsPanel = class {
 :root{color-scheme:light dark}*{box-sizing:border-box}body{margin:0;font-family:var(--vscode-font-family);font-size:var(--vscode-font-size);color:var(--vscode-foreground);background:var(--vscode-editor-background)}
 .shell{display:grid;grid-template-columns:232px minmax(0,1fr);height:100vh}.nav{border-right:1px solid var(--vscode-widget-border);padding:10px;overflow:auto}.nav h1{font-size:16px;margin:8px}.search{width:100%;margin:4px 0 10px;padding:7px;border:1px solid var(--vscode-input-border);background:var(--vscode-input-background);color:var(--vscode-input-foreground)}.group>button{width:100%;border:0;background:transparent;color:var(--vscode-foreground);text-align:left;padding:8px;font-weight:600}.group-items{padding-left:8px}.nav-item{display:block;width:100%;border:0;background:transparent;color:var(--vscode-foreground);text-align:left;padding:7px 9px;border-radius:4px}.nav-item.active{background:var(--vscode-list-activeSelectionBackground);color:var(--vscode-list-activeSelectionForeground)}main{min-width:0;overflow:auto;padding:22px 28px 88px}.page{display:none}.page.active{display:block}.page h2{font-size:20px;margin:0 0 16px}.page h3{font-size:14px;margin:0 0 10px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.card{border:1px solid var(--vscode-widget-border);border-radius:6px;padding:14px;background:var(--vscode-editorWidget-background)}.card h3{color:var(--vscode-descriptionForeground)}.form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}.field label{display:block;margin-bottom:5px;font-weight:600}.field input,.field select,.field textarea{width:100%;border:1px solid var(--vscode-input-border);background:var(--vscode-input-background);color:var(--vscode-input-foreground);padding:8px;border-radius:3px}.field textarea{min-height:220px;resize:vertical}.hint{display:block;margin-top:5px;color:var(--vscode-descriptionForeground);font-size:12px}.row{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--vscode-widget-border);padding:10px 0}.actions{display:flex;gap:8px;flex-wrap:wrap}.actionbar{position:fixed;left:232px;right:0;bottom:0;border-top:1px solid var(--vscode-widget-border);background:var(--vscode-editor-background);padding:10px 28px}.actionbar button,.btn{border:1px solid var(--vscode-button-border,transparent);background:var(--vscode-button-background);color:var(--vscode-button-foreground);padding:7px 11px;border-radius:3px}.btn.secondary{background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground)}button:disabled{opacity:.45}.tabs{display:flex;gap:4px;border-bottom:1px solid var(--vscode-widget-border);margin-bottom:14px}.tab{border:0;background:transparent;color:var(--vscode-foreground);padding:8px 10px}.tab.active{border-bottom:2px solid var(--vscode-focusBorder)}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--vscode-widget-border)}.notice{position:fixed;right:18px;bottom:58px;max-width:420px;border:1px solid var(--vscode-widget-border);background:var(--vscode-editorWidget-background);padding:10px;border-radius:4px}.notice.error{border-color:var(--vscode-errorForeground)}@media(max-width:720px){.shell{grid-template-columns:52px minmax(0,1fr)}.nav h1,.search,.group>button,.nav-item span{display:none}.group-items{padding:0}.nav-item{font-size:18px;text-align:center}.actionbar{left:52px;padding:10px 12px}main{padding:16px 12px 88px}}
 </style></head><body><div class="shell"><aside class="nav"><h1>NexMemory</h1><input id="search" class="search" placeholder="Einstellungen durchsuchen"><div id="nav"></div></aside><main id="main"></main></div><div class="actionbar"><div class="actions"><button id="save" class="btn" disabled>Speichern</button><button id="discard" class="btn secondary" disabled>\xC4nderungen verwerfen</button><button id="reset" class="btn secondary">Standardwerte wiederherstellen</button></div></div><div id="notice"></div><script>
-const vscode=acquireVsCodeApi();let state=null,profiles=[],dirty=false,active='\xDCbersicht',initializationModels=[],initializationPreviewId=0;
+const vscode=acquireVsCodeApi();let state=null,profiles=[],aiProfiles=[],dirty=false,active='\xDCbersicht',initializationModels=[],initializationPreviewId=0;
 const groups=[
 ['\xDCBERSICHT',['Dashboard']],
 ['VERBINDUNGEN',['Hindsight-Server','Verbindungsprofile','Remote-Entwicklung']],
+['KI-ANBINDUNG',['Projektanalyse KI']],
 ['GED\xC4CHTNIS',['Globales Ged\xE4chtnis','Projektged\xE4chtnis','Speicherbanken','Missionen und Direktiven','Vorlagen']],
 ['INTEGRATION',['MCP-Server','Agentenanweisungen','Automatisierung']],
 ['GED\xC4CHTNISAUTOMATISIERUNG',['Automatisierung Allgemein','Automatisches Abrufen','Automatisches Speichern','Agent Hooks','Ged\xE4chtnisanweisungen','Agentenintegration','Kontextbudget','Aktivit\xE4tsprotokoll']],
@@ -8289,6 +8328,7 @@ function navigate(page){
 function renderPage(page){let h='';
 if(page==='Dashboard')h='<h2>\xDCbersicht</h2><div class="grid" id="dashboard"></div><div class="actions" style="margin-top:14px"><button class="btn" data-command="nexMemory.testConnection">Verbindung testen</button><button class="btn" data-command="nexMemory.redetectProject">Projekt neu erkennen</button><button class="btn" data-command="nexMemory.runDiagnostics">Diagnose \xF6ffnen</button></div>';
 else if(page==='Hindsight-Server'||page==='Verbindungsprofile')h=connectionPage();
+else if(page==='Projektanalyse KI')h=aiPage();
 else if(page==='Remote-Entwicklung')h='<h2>Remote-Entwicklung</h2><div class="grid" id="remoteCards"></div>'+boolRow('Remote-Unterst\xFCtzung','nexMemory.remote.enabled',state?.remoteEnabled??true);
 else if(page==='Globales Ged\xE4chtnis')h=globalPage();
 else if(page==='Projektged\xE4chtnis')h=projectPage();
@@ -8319,6 +8359,7 @@ document.getElementById('main').innerHTML='<section class="page active">'+h+'</s
 bindPage();
 refreshInitializationCard();
 refreshGlobalInitializationCard();
+if(page==='Projektanalyse KI')bindAIPage();
 if(page==='Dashboard'&&state)fillDashboard();
 if(page==='Remote-Entwicklung'&&state)fillRemote();
 if(page==='Speicherbanken')loadBanks();
@@ -8363,8 +8404,14 @@ function refreshInitializationCard(){
 }
 function openInitializationDialog(full=false){
   const project=state?.projects?.[0];if(!project?.bankId){const n=document.getElementById('notice');n.className='notice error';n.textContent='Bitte zuerst eine Projektbank zuordnen.';setTimeout(()=>n.textContent='',5000);return}
+  const aiProfile=aiProfiles.find(profile=>profile.id===state?.activeAIProfileId)||aiProfiles.find(profile=>profile.enabled);
+  if(!aiProfile||!aiProfile.model&&!aiProfile.roleModels?.project&&aiProfile.provider!=='static'){
+    navigate('Projektanalyse KI');
+    const n=document.getElementById('notice');n.className='notice error';n.textContent='Keine feste KI-Anbindung f\xFCr die Projektanalyse konfiguriert.';
+    setTimeout(()=>n.textContent='',7000);return;
+  }
   const dialog=document.createElement('dialog');dialog.style.cssText='max-width:620px;width:90%;background:var(--vscode-editor-background);color:var(--vscode-foreground);border:1px solid var(--vscode-widget-border);padding:20px';
-  dialog.innerHTML='<h3>Projekt initialisieren</h3><p>Projekt: '+escapeHtml(project.name)+'<br>Zielbank: <strong>'+escapeHtml(project.bankId)+'</strong></p><p class="hint">Das Modell erh\xE4lt ausschlie\xDFlich aggregierte Dateistatistiken, keine Dateiinhalte. Die Analyse beschreibt daher keine vollst\xE4ndige Projektarchitektur.</p><div class="field"><label for="init-model">Analysemodell</label><select id="init-model"><option value="">Modelle werden geladen \u2026</option></select></div><div class="field"><label for="init-intensity">Analyseintensit\xE4t</label><select id="init-intensity"><option value="quick">Schnell</option><option value="standard" selected>Standard</option><option value="deep">Umfangreich</option></select></div><div class="field"><label for="init-exclude">Ausschlussmuster (eines pro Zeile)</label><textarea id="init-exclude" style="min-height:70px"></textarea></div><label><input id="init-architecture" type="checkbox" checked> Importstatistiken ber\xFCcksichtigen</label><br><label><input id="init-database" type="checkbox" checked> Datenbankstatistiken ber\xFCcksichtigen</label><br><label><input id="init-tasks" type="checkbox" checked> Aufgabenmarkierungen z\xE4hlen</label><br><label><input id="init-existing" type="checkbox"> Bereits gekennzeichnete Erinnerungen pr\xFCfen</label><br><label><input id="init-verify" type="checkbox"> Speicherung per Recall best\xE4tigen</label><p class="hint">Duplikatschutz ist immer aktiv. Andere Analyseoptionen sind derzeit nicht verf\xFCgbar.</p><p class="hint" id="init-error"></p><div class="actions"><button class="btn secondary" id="init-close">Abbrechen</button><button class="btn" id="init-start">Initialisierung starten</button></div>';
+  dialog.innerHTML='<h3>Projekt initialisieren</h3><p>Projekt: '+escapeHtml(project.name)+'<br>Zielbank: <strong>'+escapeHtml(project.bankId)+'</strong></p><p class="hint">Feste KI-Anbindung: <strong>'+escapeHtml(aiProfile.name)+'</strong> \xB7 Modell: <strong>'+escapeHtml(aiProfile.roleModels?.project||aiProfile.model||'Statisch')+'</strong></p><p class="hint">Das Modell erh\xE4lt ausschlie\xDFlich aggregierte Dateistatistiken, keine Dateiinhalte. Die Analyse beschreibt daher keine vollst\xE4ndige Projektarchitektur.</p><div class="field"><label for="init-intensity">Analyseintensit\xE4t</label><select id="init-intensity"><option value="quick">Schnell</option><option value="standard" selected>Standard</option><option value="deep">Umfangreich</option></select></div><div class="field"><label for="init-exclude">Ausschlussmuster (eines pro Zeile)</label><textarea id="init-exclude" style="min-height:70px"></textarea></div><label><input id="init-architecture" type="checkbox" checked> Importstatistiken ber\xFCcksichtigen</label><br><label><input id="init-database" type="checkbox" checked> Datenbankstatistiken ber\xFCcksichtigen</label><br><label><input id="init-tasks" type="checkbox" checked> Aufgabenmarkierungen z\xE4hlen</label><br><label><input id="init-existing" type="checkbox"> Bereits gekennzeichnete Erinnerungen pr\xFCfen</label><br><label><input id="init-verify" type="checkbox"> Speicherung per Recall best\xE4tigen</label><p class="hint">Duplikatschutz ist immer aktiv.</p><p class="hint" id="init-error"></p><div class="actions"><button class="btn secondary" id="init-close">Abbrechen</button><button class="btn" id="init-start">Initialisierung starten</button></div>';
   dialog.querySelector('#init-error').insertAdjacentHTML('beforebegin','<label><input id="init-git" type="checkbox"> Git-Commits z\xE4hlen</label><br><label><input id="init-default" type="checkbox"> Einstellungen als pers\xF6nlichen Standard speichern</label><br><p class="hint" id="init-preview">Dateien werden ermittelt \u2026</p>');
   const defaults=state?.initializationDefaults||{};
   if(['quick','standard','deep'].includes(defaults.intensity))dialog.querySelector('#init-intensity').value=defaults.intensity;
@@ -8376,12 +8423,15 @@ function openInitializationDialog(full=false){
   document.body.appendChild(dialog);dialog.showModal();
   dialog.querySelector('#init-close').onclick=()=>dialog.close();
   dialog.addEventListener('close',()=>{clearTimeout(previewTimer);initializationPreviewId++;dialog.remove()});
-  dialog.querySelector('#init-start').onclick=()=>{const model=dialog.querySelector('#init-model').value;if(!model){dialog.querySelector('#init-error').textContent='Bitte ein verf\xFCgbares Analysemodell ausw\xE4hlen.';return}vscode.postMessage({type:'startInitialization',options:{bankId:project.bankId,model,intensity:dialog.querySelector('#init-intensity').value,excludePatterns:dialog.querySelector('#init-exclude').value.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean),architecture:dialog.querySelector('#init-architecture').checked,database:dialog.querySelector('#init-database').checked,openTasks:dialog.querySelector('#init-tasks').checked,gitHistory:dialog.querySelector('#init-git').checked,considerExisting:dialog.querySelector('#init-existing').checked,verifyStorage:dialog.querySelector('#init-verify').checked,savePersonalDefault:dialog.querySelector('#init-default').checked,reanalyzeUnchanged:full}});dialog.close()};
-  vscode.postMessage({type:'initializationModels'});
+  dialog.querySelector('#init-start').onclick=()=>{vscode.postMessage({type:'startInitialization',options:{bankId:project.bankId,model:aiProfile.roleModels?.project||aiProfile.model||'static',intensity:dialog.querySelector('#init-intensity').value,excludePatterns:dialog.querySelector('#init-exclude').value.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean),architecture:dialog.querySelector('#init-architecture').checked,database:dialog.querySelector('#init-database').checked,openTasks:dialog.querySelector('#init-tasks').checked,gitHistory:dialog.querySelector('#init-git').checked,considerExisting:dialog.querySelector('#init-existing').checked,verifyStorage:dialog.querySelector('#init-verify').checked,savePersonalDefault:dialog.querySelector('#init-default').checked,reanalyzeUnchanged:full}});dialog.close()};
   preview();
 }
 setInterval(()=>{const s=state?.projectInitialization,el=document.getElementById('initialization-elapsed');if(el&&s?.status==='running'&&s.startedAt){const start=Date.parse(s.startedAt);if(Number.isFinite(start))el.textContent=String(Math.max(0,Math.round((Date.now()-start)/1000)))}},1000);
 function connectionPage(){const p=profiles[0]||{id:'default',name:'Standard',serverUrl:'',apiBasePath:'/v1/default',mcpBasePath:'/mcp',authMethod:'none',timeout:15000,maxRetries:3,enabled:true};return '<h2>Hindsight-Server</h2><div class="form-grid">'+field('Profilname','profile-name',p.name)+'<div></div>'+field('Server-URL','profile-url',p.serverUrl,{hint:'Zum Beispiel http://hindsight:8888'})+field('API-Basispfad','profile-api',p.apiBasePath,{hint:'/v1/default'})+field('MCP-Basispfad','profile-mcp',p.mcpBasePath,{hint:'/mcp'})+field('Timeout (ms)','profile-timeout',p.timeout,{type:'number'})+field('Wiederholungsversuche','profile-retries',p.maxRetries,{type:'number'})+'<div class="field"><label for="profile-auth">Authentifizierung</label><select id="profile-auth"><option value="none" '+(p.authMethod==='none'?'selected':'')+'>Keine Authentifizierung</option><option value="bearer" '+(p.authMethod==='bearer'?'selected':'')+'>Bearer Token</option><option value="api-key" '+(p.authMethod==='api-key'?'selected':'')+'>API-Key Header</option><option value="custom" '+(p.authMethod==='custom'?'selected':'')+'>Benutzerdefinierter Header</option></select></div>'+field('Name des benutzerdefinierten Headers','profile-header',p.customHeaderName||'','')+'</div><div class="actions" style="margin-top:14px"><button class="btn" id="set-key">API-Key hinterlegen</button><button class="btn secondary" id="remove-key">API-Key entfernen</button><button class="btn" id="test-profile">Verbindung testen</button><button class="btn" id="save-profile">Als Profil speichern</button></div><div id="connection-result" class="hint"></div>'}
+function aiPage(){return '<h2>Projektanalyse KI</h2><div class="form-grid"><div class="field"><label for="ai-profile-select">KI-Profil</label><select id="ai-profile-select"></select></div><div class="actions" style="align-items:end"><button class="btn secondary" id="ai-new-profile">Neues Profil</button></div></div><div class="form-grid" style="margin-top:14px">'+field('Profilname','ai-name','')+'<div class="field"><label for="ai-provider">Anbieter</label><select id="ai-provider"><option value="openai">OpenAI-kompatible API</option><option value="omlx">oMLX</option><option value="ollama">Ollama</option><option value="vllm">vLLM</option><option value="gomodel">GoModel</option><option value="bifrost">Bifrost</option><option value="vscode">VS Code Language Model API</option><option value="static">Statische Analyse ohne KI</option></select></div>'+field('Server-URL','ai-server','',{hint:'Beispiel: http://localhost:11434 oder https://host/v1'})+'<div class="field"><label for="ai-auth">Authentifizierung</label><select id="ai-auth"><option value="none">Keine</option><option value="bearer">Bearer Token</option><option value="api-key">API-Key Header</option></select></div>'+field('Modell','ai-model','')+field('Standardmodell','ai-default-model','')+field('Kontextfenster','ai-context','128000',{type:'number'})+field('Maximale Ausgabetokens','ai-max-output','4096',{type:'number'})+field('Temperature','ai-temperature','0.2',{type:'number'})+field('Parallele Anfragen','ai-parallel','2',{type:'number'})+field('Timeout (ms)','ai-timeout','120000',{type:'number'})+'</div><h3>Modellzuordnungen</h3><div class="form-grid">'+field('Projektinitialisierung','ai-role-project','')+field('Inkrementelle Projektanalyse','ai-role-incremental','')+field('Wissensklassifizierung','ai-role-classification','')+field('Zusammenfassungen','ai-role-summary','')+'</div><label><input id="ai-enabled" type="checkbox" checked> Profil aktivieren</label><div class="actions" style="margin-top:14px"><button class="btn" id="ai-test-connection">Verbindung testen</button><button class="btn secondary" id="ai-refresh-models">Modelle aktualisieren</button><button class="btn secondary" id="ai-test-model">Modell testen</button><button class="btn" id="ai-set-key">API-Key hinterlegen</button><button class="btn secondary" id="ai-remove-key">API-Key entfernen</button><button class="btn" id="ai-save">Speichern</button><button class="btn secondary" id="ai-reset">Standardwerte wiederherstellen</button></div><div id="ai-test-result" class="hint"></div>'}
+function aiProfileFromForm(){const name=document.getElementById('ai-name').value.trim();const id=document.getElementById('ai-profile-select').value||name.normalize('NFKD').replace(/[^!-~]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')||'ai-default';return{id,name:name||'KI-Profil',provider:document.getElementById('ai-provider').value,serverUrl:document.getElementById('ai-server').value.trim(),auth:document.getElementById('ai-auth').value,model:document.getElementById('ai-model').value.trim()||document.getElementById('ai-default-model').value.trim(),roleModels:{project:document.getElementById('ai-role-project').value.trim(),incremental:document.getElementById('ai-role-incremental').value.trim(),classification:document.getElementById('ai-role-classification').value.trim(),summary:document.getElementById('ai-role-summary').value.trim()},contextWindow:Number(document.getElementById('ai-context').value||128000),maxOutputTokens:Number(document.getElementById('ai-max-output').value||4096),temperature:Number(document.getElementById('ai-temperature').value||0.2),parallelRequests:Math.max(1,Number(document.getElementById('ai-parallel').value||1)),timeout:Number(document.getElementById('ai-timeout').value||120000),enabled:document.getElementById('ai-enabled').checked}}
+function fillAIProfile(profile){const set=(id,value)=>{const el=document.getElementById(id);if(el)el.value=value};set('ai-name',profile?.name||'');set('ai-provider',profile?.provider||'openai');set('ai-server',profile?.serverUrl||'');set('ai-auth',profile?.auth||'none');set('ai-model',profile?.model||'');set('ai-default-model',profile?.model||'');set('ai-context',profile?.contextWindow||128000);set('ai-max-output',profile?.maxOutputTokens||4096);set('ai-temperature',profile?.temperature??0.2);set('ai-parallel',profile?.parallelRequests||1);set('ai-timeout',profile?.timeout||120000);set('ai-role-project',profile?.roleModels?.project||profile?.model||'');set('ai-role-incremental',profile?.roleModels?.incremental||profile?.model||'');set('ai-role-classification',profile?.roleModels?.classification||profile?.model||'');set('ai-role-summary',profile?.roleModels?.summary||profile?.model||'');const enabled=document.getElementById('ai-enabled');if(enabled)enabled.checked=profile?.enabled!==false}
+function bindAIPage(){const select=document.getElementById('ai-profile-select');if(!select)return;select.innerHTML=(aiProfiles.length?aiProfiles:[{id:'',name:'Neues Profil'}]).map(profile=>'<option value="'+escapeHtml(profile.id)+'">'+escapeHtml(profile.name)+'</option>').join('');const active=aiProfiles.find(profile=>profile.id===state?.activeAIProfileId)||aiProfiles[0];if(active){select.value=active.id;fillAIProfile(active)}else fillAIProfile({provider:'openai',auth:'none',enabled:true,contextWindow:128000,maxOutputTokens:4096,temperature:0.2,parallelRequests:1,timeout:120000});select.onchange=()=>fillAIProfile(aiProfiles.find(profile=>profile.id===select.value));document.getElementById('ai-new-profile').onclick=()=>{select.value='';fillAIProfile({provider:'openai',auth:'none',enabled:true,contextWindow:128000,maxOutputTokens:4096,temperature:0.2,parallelRequests:1,timeout:120000})};document.getElementById('ai-set-key').onclick=()=>{const profile=aiProfileFromForm();if(!profile.id)return;vscode.postMessage({type:'setAIApiKey',profileId:profile.id})};document.getElementById('ai-remove-key').onclick=()=>{const profile=aiProfileFromForm();if(profile.id)vscode.postMessage({type:'removeAIApiKey',profileId:profile.id})};document.getElementById('ai-test-connection').onclick=()=>vscode.postMessage({type:'testAIConnection',profile:aiProfileFromForm()});document.getElementById('ai-refresh-models').onclick=()=>vscode.postMessage({type:'listAIModels',profile:aiProfileFromForm()});document.getElementById('ai-test-model').onclick=()=>vscode.postMessage({type:'testAIModel',profile:aiProfileFromForm(),role:'project'});document.getElementById('ai-save').onclick=()=>{const profile=aiProfileFromForm();if(profile.provider!=='static'&&!profile.serverUrl&&profile.provider!=='vscode'){document.getElementById('ai-test-result').textContent='Bitte eine Server-URL eingeben.';return}if(profile.provider!=='static'&&!profile.model){document.getElementById('ai-test-result').textContent='Bitte ein Modell oder Standardmodell angeben.';return}const others=aiProfiles.filter(item=>item.id!==profile.id);const profiles=[...others,profile];vscode.postMessage({type:'saveAIProfiles',profiles,activeId:profile.id})};document.getElementById('ai-reset').onclick=()=>fillAIProfile({name:document.getElementById('ai-name').value,provider:'openai',auth:'none',serverUrl:'',model:'',roleModels:{},contextWindow:128000,maxOutputTokens:4096,temperature:0.2,parallelRequests:1,timeout:120000,enabled:true})}
 function globalPage(){return '<h2>Globales Ged\xE4chtnis</h2>'+boolRow('Globales Ged\xE4chtnis aktivieren','nexMemory.globalMemory.enabled',state?.globalEnabled??true)+boolRow('Konfiguration vor unbeabsichtigten \xC4nderungen sch\xFCtzen','nexMemory.globalMemory.protected',state?.globalProtected??true)+field('Speicherbank-ID','nexMemory.globalMemory.bankId',state?.globalBankId||'global',{hint:'Standard: global'})+'<p class="hint">Schreibzugriffe auf diese Bank erfordern eine ausdr\xFCckliche Best\xE4tigung und werden immer explizit protokolliert.</p>'+'<div class="actions" style="margin-top:14px"><button class="btn" id="load-banks">Speicherbanken laden</button><select id="global-bank"></select></div>'}
 function projectPage(){const p=state?.projects?.[0];return '<h2>Projektged\xE4chtnis</h2>'+boolRow('Projektged\xE4chtnis aktivieren','nexMemory.projectMemory.enabled',state?.projectEnabled??true)+card('Erkanntes Projekt',p?.name||'Kein Workspace')+card('Projekt-ID',p?.projectId||'Nicht erkannt')+card('Projektbank',p?.bankId||'Nicht zugeordnet')+card('Ausf\xFChrung',state?.environment||'Lokal')+'<div class="actions" style="margin-top:14px"><button class="btn" data-command="nexMemory.redetectProject">Projekt neu erkennen</button><button class="btn" data-command="nexMemory.selectBank">Speicherbank ausw\xE4hlen</button></div>'}
 function banksPage(){return '<h2>Speicherbanken</h2><div class="actions"><button class="btn" id="refresh-banks">Aktualisieren</button><button class="btn" data-command="nexMemory.createBank">Neue Speicherbank</button></div><table><thead><tr><th>ID</th><th>Beschreibung</th></tr></thead><tbody id="bank-rows"><tr><td colspan="2">Noch nicht geladen</td></tr></tbody></table>'}
@@ -8410,8 +8460,8 @@ document.getElementById('save').onclick=()=>{document.querySelectorAll('[data-se
 document.getElementById('discard').onclick=()=>{dirty=false;updateDirty();renderPage(active)}
 document.getElementById('reset').onclick=()=>{if(confirm('Standardwerte wiederherstellen?'))vscode.postMessage({type:'command',command:'nexMemory.resetSettings'})}
 document.getElementById('search').oninput=e=>{const q=e.target.value.toLowerCase();document.querySelectorAll('.nav-item').forEach(b=>b.hidden=!!q&&!b.textContent.toLowerCase().includes(q))}
-window.addEventListener('message',event=>{const m=event.data;if(m.type==='initializationState'&&state){state.projectInitialization=m.state;refreshInitializationCard()}if(m.type==='globalInitializationState'&&state){state.globalInitialization=m.state;refreshGlobalInitializationCard()}if(m.type==='initializationDefaults'&&state)state.initializationDefaults=m.defaults;if(m.type==='initializationPreview'&&m.previewId===initializationPreviewId){const el=document.getElementById('init-preview');if(el)el.textContent=m.error||('Relevante Dateien: '+m.preview.fileCount+(m.preview.complete?'':' (Auswahl begrenzt)')+' \xB7 gesch\xE4tzte Eingabetokens: ca. '+m.preview.estimatedInputTokens+' (ohne Ausgabe) \xB7 gro\xDFe Dateien \xFCbersprungen: '+m.preview.skippedLargeFiles)}if(m.type==='initializationModels'){initializationModels=m.models||[];const select=document.getElementById('init-model');if(select){select.innerHTML=initializationModels.length?initializationModels.map(model=>'<option value="'+escapeHtml(model.id)+'">'+escapeHtml(model.name)+'</option>').join(''):'<option value="">Kein Modell verf\xFCgbar</option>';if(initializationModels.some(model=>model.id===state?.initializationDefaults?.model))select.value=state.initializationDefaults.model}}});
-window.addEventListener('message',event=>{const m=event.data;if(m.type==='navigate')navigate(m.section);if(m.type==='state'){state=m.state;profiles=m.state.profiles||[];renderPage(active)}if(m.type==='testResult'){const r=m.result;const el=document.getElementById('connection-result');if(el)el.textContent=r.ok?'Server erreichbar. API und Speicherbanken konnten gepr\xFCft werden.':('Verbindung fehlgeschlagen: '+(r.error||'Unbekannter Fehler'))}if(m.type==='banks'){const rows=document.getElementById('bank-rows');const select=document.getElementById('global-bank');if(rows)rows.innerHTML=(m.banks||[]).length?(m.banks||[]).map(b=>'<tr><td>'+escapeHtml(b.bank_id||b.id||'')+'</td><td>'+escapeHtml(b.description||'')+'</td></tr>').join(''):'<tr><td colspan="2">Keine Speicherbanken verf\xFCgbar</td></tr>';if(select){select.innerHTML=(m.banks||[]).map(b=>'<option value="'+escapeHtml(b.bank_id||b.id||'')+'">'+escapeHtml(b.bank_id||b.id||'')+'</option>').join('')}}if(m.type==='mission'){const bank=document.getElementById('mission-bank');const active=document.querySelector('.tab.active');const text=document.getElementById('mission-text');if(text&&(!bank||bank.value===m.bankId)&&(!active||active.dataset.mission===m.mission)){text.value=m.value||'';text.oninput()} }if(m.type==='notice'){const n=document.getElementById('notice');n.className='notice '+(m.level==='error'?'error':'');n.textContent=m.text;setTimeout(()=>n.textContent='',5000)}});
+window.addEventListener('message',event=>{const m=event.data;if(m.type==='initializationState'&&state){state.projectInitialization=m.state;refreshInitializationCard()}if(m.type==='globalInitializationState'&&state){state.globalInitialization=m.state;refreshGlobalInitializationCard()}if(m.type==='initializationDefaults'&&state)state.initializationDefaults=m.defaults;if(m.type==='initializationPreview'&&m.previewId===initializationPreviewId){const el=document.getElementById('init-preview');if(el)el.textContent=m.error||('Relevante Dateien: '+m.preview.fileCount+(m.preview.complete?'':' (Auswahl begrenzt)')+' \xB7 gesch\xE4tzte Eingabetokens: ca. '+m.preview.estimatedInputTokens+' (ohne Ausgabe) \xB7 gro\xDFe Dateien \xFCbersprungen: '+m.preview.skippedLargeFiles)}});
+window.addEventListener('message',event=>{const m=event.data;if(m.type==='navigate')navigate(m.section);if(m.type==='state'){state=m.state;profiles=m.state.profiles||[];aiProfiles=m.state.aiProfiles||[];renderPage(active)}if(m.type==='testResult'){const r=m.result;const el=document.getElementById('connection-result');if(el)el.textContent=r.ok?'Server erreichbar. API und Speicherbanken konnten gepr\xFCft werden.':('Verbindung fehlgeschlagen: '+(r.error||'Unbekannter Fehler'))}if(m.type==='aiTestResult'){const r=m.result;const el=document.getElementById('ai-test-result');if(el)el.textContent=r.ok?(r.text||'Verbindung erfolgreich. '+(r.models?.length||0)+' Modelle verf\xFCgbar.'):('Fehlgeschlagen: '+(r.error||'Unbekannter Fehler'))}if(m.type==='aiModels'){const select=document.getElementById('ai-model');if(select&&m.models?.length){const current=select.value;select.innerHTML=m.models.map(model=>'<option value="'+escapeHtml(model.id)+'">'+escapeHtml(model.name||model.id)+'</option>').join('');if(m.models.some(model=>model.id===current))select.value=current}}if(m.type==='banks'){const rows=document.getElementById('bank-rows');const select=document.getElementById('global-bank');if(rows)rows.innerHTML=(m.banks||[]).length?(m.banks||[]).map(b=>'<tr><td>'+escapeHtml(b.bank_id||b.id||'')+'</td><td>'+escapeHtml(b.description||'')+'</td></tr>').join(''):'<tr><td colspan="2">Keine Speicherbanken verf\xFCgbar</td></tr>';if(select){select.innerHTML=(m.banks||[]).map(b=>'<option value="'+escapeHtml(b.bank_id||b.id||'')+'">'+escapeHtml(b.bank_id||b.id||'')+'</option>').join('')}}if(m.type==='mission'){const bank=document.getElementById('mission-bank');const active=document.querySelector('.tab.active');const text=document.getElementById('mission-text');if(text&&(!bank||bank.value===m.bankId)&&(!active||active.dataset.mission===m.mission)){text.value=m.value||'';text.oninput()} }if(m.type==='notice'){const n=document.getElementById('notice');n.className='notice '+(m.level==='error'?'error':'');n.textContent=m.text;setTimeout(()=>n.textContent='',5000)}});
 navMarkup();navigate('Dashboard');
 vscode.postMessage({type:'getState'});
 </script></body></html>`;
@@ -41224,6 +41274,197 @@ ${marker}`;
   }
 };
 
+// src/ai/AIConnectionService.ts
+var vscode8 = __toESM(require("vscode"));
+var profileKey = "nexMemory.aiProfiles";
+var activeProfileKey = "nexMemory.aiActiveProfile";
+var secretPrefix = "nexMemory.aiApiKey.";
+var AIConnectionService = class {
+  constructor(context) {
+    this.context = context;
+  }
+  context;
+  getProfiles() {
+    return this.context.globalState.get(profileKey) ?? [];
+  }
+  async saveProfiles(profiles, activeId) {
+    await this.context.globalState.update(profileKey, profiles);
+    await this.context.globalState.update(activeProfileKey, activeId);
+  }
+  getActiveProfile() {
+    const id = this.context.globalState.get(activeProfileKey);
+    const profiles = this.getProfiles();
+    return profiles.find((profile) => profile.id === id && profile.enabled) ?? profiles.find((profile) => profile.enabled);
+  }
+  getProfile(profileId) {
+    return this.getProfiles().find((profile) => profile.id === profileId);
+  }
+  async setApiKey(profileId, value) {
+    await this.context.secrets.store(secretPrefix + profileId, value);
+  }
+  async removeApiKey(profileId) {
+    await this.context.secrets.delete(secretPrefix + profileId);
+  }
+  async getApiKey(profileId) {
+    return this.context.secrets.get(secretPrefix + profileId);
+  }
+  async listModels(profile) {
+    if (profile.provider === "vscode") {
+      const models2 = await vscode8.lm.selectChatModels();
+      return models2.map((model) => ({ id: model.id, name: model.name }));
+    }
+    if (profile.provider === "static") return [{ id: "static", name: "Statische Analyse" }];
+    if (profile.provider === "ollama") {
+      const response2 = await this.request(profile, "/api/tags", "GET");
+      const data2 = response2.data;
+      if (!Array.isArray(data2?.models)) throw new Error("Die Ollama-Modellliste enth\xE4lt keine g\xFCltigen Eintr\xE4ge.");
+      const models2 = data2.models.filter((entry) => !!entry && typeof entry === "object").map((entry) => {
+        const id = typeof entry.name === "string" ? entry.name : typeof entry.model === "string" ? entry.model : "";
+        return id ? { id, name: id } : void 0;
+      }).filter((entry) => !!entry);
+      if (!models2.length) throw new Error("Ollama meldet keine verf\xFCgbaren Modelle.");
+      return models2;
+    }
+    const response = await this.request(profile, "/v1/models", "GET");
+    const data = response.data;
+    const entries = Array.isArray(data) ? data : data?.data;
+    if (!Array.isArray(entries)) throw new Error("Die Modellliste enth\xE4lt keine g\xFCltigen Eintr\xE4ge.");
+    const models = entries.filter((entry) => !!entry && typeof entry === "object").map((entry) => {
+      const id = typeof entry.id === "string" ? entry.id : "";
+      const name = typeof entry.name === "string" ? entry.name : id;
+      return id ? { id, name } : void 0;
+    }).filter((entry) => !!entry);
+    if (!models.length) throw new Error("Der Server meldet keine verf\xFCgbaren Modelle.");
+    return models;
+  }
+  async testConnection(profile) {
+    try {
+      const models = await this.listModels(profile);
+      return { ok: true, models };
+    } catch (error62) {
+      return { ok: false, models: [], error: error62 instanceof Error ? error62.message : "Verbindung fehlgeschlagen." };
+    }
+  }
+  async testModel(profile, role = "project") {
+    const model = this.modelFor(profile, role);
+    if (!model) return { ok: false, error: "F\xFCr diese Rolle ist kein Modell konfiguriert." };
+    try {
+      const text = await this.complete(profile, role, "Antworte mit genau einem kurzen Satz: NexMemory-KI-Verbindung erfolgreich.");
+      return { ok: !!text.trim(), text };
+    } catch (error62) {
+      return { ok: false, error: error62 instanceof Error ? error62.message : "Modelltest fehlgeschlagen." };
+    }
+  }
+  modelFor(profile, role) {
+    return profile.roleModels[role]?.trim() || profile.model?.trim();
+  }
+  async complete(profile, role, prompt) {
+    if (!profile.enabled) throw new Error("Das ausgew\xE4hlte KI-Profil ist deaktiviert.");
+    if (profile.provider === "static") {
+      return this.staticAnalysis(prompt);
+    }
+    const model = this.modelFor(profile, role);
+    if (!model) throw new Error("F\xFCr die Projektanalyse ist kein Modell konfiguriert.");
+    if (profile.provider === "vscode") {
+      const [selected] = await vscode8.lm.selectChatModels({ id: model });
+      if (!selected) throw new Error("Das konfigurierte VS-Code-Language-Modell ist nicht verf\xFCgbar.");
+      const response2 = await selected.sendRequest([
+        vscode8.LanguageModelChatMessage.User(
+          "Describe only the supplied aggregate data. Do not invent details or request source code.\n" + prompt
+        )
+      ]);
+      let text2 = "";
+      for await (const part of response2.text) {
+        text2 += part;
+        if (text2.length > profile.maxOutputTokens * 4) throw new Error("Die Modellantwort ist zu lang.");
+      }
+      return text2.trim();
+    }
+    if (profile.provider === "ollama") {
+      const response2 = await this.request(profile, "/api/chat", "POST", {
+        model,
+        messages: [
+          { role: "system", content: "Analyze aggregate project metadata only. Never request or process source code or secrets." },
+          { role: "user", content: prompt }
+        ],
+        stream: false,
+        options: { temperature: profile.temperature, num_predict: profile.maxOutputTokens }
+      });
+      const data2 = response2.data;
+      const text2 = data2.message?.content ?? data2.response ?? "";
+      if (!text2.trim()) throw new Error("Das Ollama-Modell lieferte keine Antwort.");
+      return text2.trim();
+    }
+    const response = await this.request(profile, "/v1/chat/completions", "POST", {
+      model,
+      messages: [
+        {
+          role: "system",
+          content: "You analyze aggregate project metadata only. Never request or process raw secrets, API keys, environment values or source code. Return concise factual findings."
+        },
+        { role: "user", content: prompt }
+      ],
+      temperature: profile.temperature,
+      max_tokens: profile.maxOutputTokens
+    });
+    const data = response.data;
+    const text = data?.choices?.[0]?.message?.content ?? data?.choices?.[0]?.text ?? "";
+    if (!text.trim()) throw new Error("Das Analysemodell lieferte keine Antwort.");
+    return text.trim();
+  }
+  staticAnalysis(prompt) {
+    const lines = prompt.split(/\r?\n/).filter((line) => line.trim());
+    const fileTypes = lines.filter((line) => /^File type:/i.test(line)).length;
+    const git = lines.find((line) => /^Git commits:/i.test(line));
+    return [
+      "Statische Projektanalyse:",
+      fileTypes ? `${fileTypes} relevante Dateiarten ausgewertet.` : "Aggregierte Dateiinformationen ausgewertet.",
+      git ?? "Keine Git-Historie ausgewertet."
+    ].join("\n");
+  }
+  baseUrl(serverUrl) {
+    return serverUrl.trim().replace(/\/+$/, "").replace(/\/v1$/, "");
+  }
+  async request(profile, path5, method, body) {
+    if (!/^https?:\/\//i.test(profile.serverUrl)) throw new Error("Die KI-Serveradresse ist ung\xFCltig.");
+    const url2 = this.baseUrl(profile.serverUrl) + path5;
+    const headers = { Accept: "application/json" };
+    if (method === "POST") headers["Content-Type"] = "application/json";
+    const apiKey = await this.getApiKey(profile.id);
+    if (profile.auth === "bearer" && apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    if (profile.auth === "api-key" && apiKey) headers["X-API-Key"] = apiKey;
+    const controller2 = new AbortController();
+    const timer = setTimeout(() => controller2.abort(), Math.max(1e3, profile.timeout));
+    try {
+      const response = await fetch(url2, {
+        method,
+        headers,
+        body: body === void 0 ? void 0 : JSON.stringify(body),
+        signal: controller2.signal
+      });
+      const text = await response.text();
+      let data = {};
+      if (text) {
+        try {
+          data = JSON.parse(text);
+        } catch {
+          throw new Error(`Der Server lieferte keine JSON-Antwort (${response.status}).`);
+        }
+      }
+      if (!response.ok) {
+        const message = data && typeof data === "object" && "error" in data ? JSON.stringify(data.error) : `HTTP ${response.status}`;
+        throw new Error(message);
+      }
+      return { status: response.status, data };
+    } catch (error62) {
+      if (controller2.signal.aborted) throw new Error(`KI-Anfrage nach ${profile.timeout} ms abgebrochen.`);
+      throw error62;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+};
+
 // src/core/ExtensionController.ts
 var ExtensionController = class {
   constructor(context) {
@@ -41235,23 +41476,18 @@ var ExtensionController = class {
     this.mcpProvider = new McpDefinitionProvider();
     this.activity = new ActivityLog(context);
     this.cache = new CacheService(context);
+    this.aiConnections = new AIConnectionService(context);
     const initializationCallbacks = {
       getTargets: () => this.initializationTargets(),
       analyzeFile: async (model, facts) => {
-        const [selected] = await vscode8.lm.selectChatModels({ id: model });
-        if (!selected) throw new Error("Das ausgew\xE4hlte Analysemodell ist nicht verf\xFCgbar.");
-        const response = await selected.sendRequest([
-          vscode8.LanguageModelChatMessage.User(
-            `Describe only the supplied aggregate file statistics. Do not invent details. No source code is provided.
+        const profile = this.aiConnections.getActiveProfile();
+        if (!profile) throw new Error("Kein KI-Profil f\xFCr die Projektanalyse konfiguriert.");
+        return this.aiConnections.complete(
+          profile,
+          "project",
+          `Describe only the supplied aggregate project file statistics. Do not invent details.
 ${facts}`
-          )
-        ]);
-        let text = "";
-        for await (const part of response.text) {
-          text += part;
-          if (text.length > 12e3) throw new Error("Die Modellantwort ist zu lang.");
-        }
-        return text;
+        );
       },
       getGlobalKnowledge: async () => {
         const approved = this.approvedGlobalKnowledge;
@@ -41301,9 +41537,16 @@ ${facts}`
       getInitializationState: () => this.projectInitialization.getState(),
       getGlobalInitializationState: () => this.globalInitialization.getState(),
       getInitializationDefaults: () => this.context.globalState.get("nexMemory.projectInitialization.defaults") ?? {},
-      getInitializationModels: async () => (await vscode8.lm.selectChatModels()).map((model) => ({ id: model.id, name: model.name })),
+      getAIProfiles: () => this.aiConnections.getProfiles(),
+      getActiveAIProfile: () => this.aiConnections.getActiveProfile(),
+      saveAIProfiles: (profiles, activeId) => this.aiConnections.saveProfiles(profiles, activeId),
+      setAIApiKey: (profileId, value) => this.aiConnections.setApiKey(profileId, value),
+      removeAIApiKey: (profileId) => this.aiConnections.removeApiKey(profileId),
+      listAIModels: (profile) => this.aiConnections.listModels(profile),
+      testAIConnection: (profile) => this.aiConnections.testConnection(profile),
+      testAIModel: (profile, role) => this.aiConnections.testModel(profile, role),
       previewInitialization: async (options) => {
-        if (!vscode8.workspace.isTrusted) throw new Error("Die Projektanalyse erfordert einen vertrauensw\xFCrdigen Workspace.");
+        if (!vscode9.workspace.isTrusted) throw new Error("Die Projektanalyse erfordert einen vertrauensw\xFCrdigen Workspace.");
         return this.projectInitialization.preview(
           options.intensity === "quick" || options.intensity === "deep" ? options.intensity : "standard",
           options.excludePatterns ?? []
@@ -41369,6 +41612,7 @@ ${facts}`
   lmToolDisposables = [];
   projectInitialization;
   globalInitialization;
+  aiConnections;
   approvedGlobalKnowledge = [];
   centralToolStats = /* @__PURE__ */ new Map();
   async start() {
@@ -41503,12 +41747,15 @@ ${facts}`
     return "unknown";
   }
   async startProjectInitialization(input2) {
-    if (!vscode8.workspace.isTrusted) throw new Error("Die Projektanalyse erfordert einen vertrauensw\xFCrdigen Workspace.");
+    if (!vscode9.workspace.isTrusted) throw new Error("Die Projektanalyse erfordert einen vertrauensw\xFCrdigen Workspace.");
     if (["running", "paused"].includes(this.globalInitialization.getState().status)) throw new Error("Eine globale Initialisierung l\xE4uft bereits.");
     if (["running", "paused"].includes(this.projectInitialization.getState().status)) throw new Error("Eine Projektanalyse l\xE4uft bereits.");
     const project = this.projects[0];
     if (!project?.bankId) throw new Error("Keine Projektspeicherbank zugeordnet.");
-    if (!input2.model?.trim()) throw new Error("Bitte ein verf\xFCgbares Analysemodell ausw\xE4hlen.");
+    const aiProfile = this.aiConnections.getActiveProfile();
+    if (!aiProfile) throw new Error("Keine feste KI-Anbindung f\xFCr die Projektanalyse konfiguriert. \xD6ffnen Sie Einstellungen \u2192 KI-Anbindung \u2192 Projektanalyse.");
+    const fixedModel = aiProfile.provider === "static" ? "static" : this.aiConnections.modelFor(aiProfile, "project");
+    if (!fixedModel) throw new Error("Das konfigurierte Projektanalysemodell fehlt. \xD6ffnen Sie Einstellungen \u2192 KI-Anbindung \u2192 Projektanalyse.");
     if (input2.bankId && input2.bankId !== project.bankId) throw new Error("Die Zielbank entspricht nicht der aktuellen Projektbank.");
     if (input2.globalKnowledge || input2.categories?.length) {
       throw new Error("Eine gew\xE4hlte Analyseoption ist noch nicht verf\xFCgbar.");
@@ -41516,7 +41763,7 @@ ${facts}`
     const options = {
       projectName: project.name,
       bankId: project.bankId,
-      model: input2.model,
+      model: fixedModel,
       intensity: input2.intensity === "quick" || input2.intensity === "deep" ? input2.intensity : "standard",
       categories: [],
       excludePatterns: input2.excludePatterns ?? [],
@@ -41544,7 +41791,7 @@ ${facts}`
     if (["running", "paused"].includes(this.globalInitialization.getState().status)) throw new Error("Eine globale Initialisierung l\xE4uft bereits.");
     if (!text.trim()) throw new Error("Kein freigegebenes globales Grundwissen eingegeben.");
     const bankId = this.initializationTargets().globalBankId;
-    const choice = await vscode8.window.showWarningMessage(
+    const choice = await vscode9.window.showWarningMessage(
       `Freigegebenes globales Grundwissen in die Speicherbank "${bankId}" \xFCbertragen?`,
       { modal: true },
       "\xDCbertragen"
@@ -41659,7 +41906,7 @@ ${facts}`
     if (!profile) throw new Error("Kein aktives Verbindungsprofil");
     const globalId = this.configuration.get("globalMemory.bankId", "global");
     if (bankId === globalId && this.configuration.get("globalMemory.protected", true)) {
-      const confirmed = await vscode8.window.showWarningMessage(
+      const confirmed = await vscode9.window.showWarningMessage(
         `Sie \xE4ndern die Konfiguration der globalen Speicherbank ${globalId}. Diese \xC4nderung betrifft alle angebundenen Projekte.`,
         { modal: true },
         "Globale Konfiguration \xE4ndern"
@@ -41859,7 +42106,7 @@ ${facts}`
     if (!this.configuration.get("cache.backgroundSync", true)) return;
     const seconds = this.configuration.get("cache.backgroundIntervalSeconds", 300);
     this.syncTimer = setInterval(() => {
-      if (vscode8.workspace.workspaceFolders?.length) void this.syncCache();
+      if (vscode9.workspace.workspaceFolders?.length) void this.syncCache();
     }, Math.max(30, seconds) * 1e3);
   }
   getConfigBackups(bankId) {
@@ -41930,16 +42177,16 @@ ${facts}`
     });
   }
   registerLanguageModelTools() {
-    if (!vscode8.lm || typeof vscode8.lm.registerTool !== "function") return;
+    if (!vscode9.lm || typeof vscode9.lm.registerTool !== "function") return;
     for (const tool of this.lmToolDisposables) tool.dispose();
     this.lmToolDisposables.length = 0;
     const register = (name, description, invoke, prepare) => {
       if (!this.configuration.get(`mcp.tools.${name}`, true)) return;
-      const disposable = vscode8.lm.registerTool(name, {
+      const disposable = vscode9.lm.registerTool(name, {
         invoke: async (options) => {
           const data = await invoke(options.input);
-          return new vscode8.LanguageModelToolResult([
-            new vscode8.LanguageModelTextPart(typeof data === "string" ? data : JSON.stringify(data))
+          return new vscode9.LanguageModelToolResult([
+            new vscode9.LanguageModelTextPart(typeof data === "string" ? data : JSON.stringify(data))
           ]);
         },
         prepareInvocation: prepare ? (options) => prepare(options.input) : void 0
@@ -42118,7 +42365,7 @@ ${facts}`
       const centralUrl = await this.centralMcpServer.start();
       this.mcpProvider.setState(this.profiles, this.projects, void 0, this.activeProfile()?.id, this.configuration.get("globalMemory.bankId", "global"), "central", centralUrl);
       this.mcpRegistration?.dispose();
-      this.mcpRegistration = vscode8.lm.registerMcpServerDefinitionProvider("nexMemory.mcp", this.mcpProvider);
+      this.mcpRegistration = vscode9.lm.registerMcpServerDefinitionProvider("nexMemory.mcp", this.mcpProvider);
       this.disposables.push(this.mcpRegistration);
       return;
     }
@@ -42132,7 +42379,7 @@ ${facts}`
     }
     this.mcpProvider.setState(this.profiles, this.projects, secretHeaders, this.activeProfile()?.id, this.configuration.get("globalMemory.bankId", "global"), "separate");
     this.mcpRegistration?.dispose();
-    this.mcpRegistration = vscode8.lm.registerMcpServerDefinitionProvider("nexMemory.mcp", this.mcpProvider);
+    this.mcpRegistration = vscode9.lm.registerMcpServerDefinitionProvider("nexMemory.mcp", this.mcpProvider);
     this.disposables.push(this.mcpRegistration);
   }
   async initialize() {
@@ -42152,12 +42399,12 @@ ${facts}`
     }
   }
   async initializeOnce() {
-    if (this.configuration.get("security.requireWorkspaceTrust", true) && !vscode8.workspace.isTrusted) {
+    if (this.configuration.get("security.requireWorkspaceTrust", true) && !vscode9.workspace.isTrusted) {
       this.statusBar.setState("Workspace nicht vertraut", "warning");
       this.logger.warn("Automatische Initialisierung wegen Workspace Trust gesperrt");
       return;
     }
-    if (!vscode8.workspace.workspaceFolders?.length) {
+    if (!vscode9.workspace.workspaceFolders?.length) {
       this.statusBar.setState("Kein Workspace", "circle-slash");
       await this.registerGlobalMemory();
       return;
@@ -42217,7 +42464,7 @@ ${facts}`
       const preview = await client.findBank(bankId);
       if (preview.ok) {
         if (!project.bankId) {
-          const choice = await vscode8.window.showWarningMessage(
+          const choice = await vscode9.window.showWarningMessage(
             `Die Speicherbank "${bankId}" existiert bereits. Soll sie dem Projekt "${project.name}" zugeordnet werden?`,
             { modal: true },
             "Zuordnen"
@@ -42255,9 +42502,9 @@ ${facts}`
   watchGit() {
     for (const watcher of this.gitWatchers) watcher.dispose();
     this.gitWatchers = [];
-    for (const folder of vscode8.workspace.workspaceFolders ?? []) {
+    for (const folder of vscode9.workspace.workspaceFolders ?? []) {
       for (const pattern of [".git", ".git/HEAD", ".git/config"]) {
-        const watcher = vscode8.workspace.createFileSystemWatcher(new vscode8.RelativePattern(folder, pattern));
+        const watcher = vscode9.workspace.createFileSystemWatcher(new vscode9.RelativePattern(folder, pattern));
         const changed = () => {
           if (this.gitTimer) clearTimeout(this.gitTimer);
           this.gitTimer = setTimeout(() => {
@@ -42271,7 +42518,7 @@ ${facts}`
   async setApiKey() {
     const profile = this.activeProfile();
     if (!profile) return;
-    const value = await vscode8.window.showInputBox({ title: "NexMemory API-Key", prompt: `API-Key f\xFCr ${profile.name}`, password: true, ignoreFocusOut: true });
+    const value = await vscode9.window.showInputBox({ title: "NexMemory API-Key", prompt: `API-Key f\xFCr ${profile.name}`, password: true, ignoreFocusOut: true });
     if (value) await this.secrets.set(profile.id, value);
   }
   async removeApiKey() {
@@ -42281,74 +42528,74 @@ ${facts}`
   async testConnection() {
     const client = this.client();
     if (!client) {
-      vscode8.window.showErrorMessage("Kein Hindsight-Verbindungsprofil konfiguriert.");
+      vscode9.window.showErrorMessage("Kein Hindsight-Verbindungsprofil konfiguriert.");
       return;
     }
     const result = await client.test();
     if (result.ok) {
       this.statusBar.setState("Verbunden", "check");
-      vscode8.window.showInformationMessage("Die Hindsight-Verbindung wurde erfolgreich gepr\xFCft.");
+      vscode9.window.showInformationMessage("Die Hindsight-Verbindung wurde erfolgreich gepr\xFCft.");
     } else {
       this.statusBar.setState("Offline", "warning");
-      vscode8.window.showErrorMessage(`Hindsight-Verbindung fehlgeschlagen: ${result.error ?? "Unbekannter Fehler"}`);
+      vscode9.window.showErrorMessage(`Hindsight-Verbindung fehlgeschlagen: ${result.error ?? "Unbekannter Fehler"}`);
     }
   }
   async retainMemory() {
-    const text = await vscode8.window.showInputBox({ title: "Erinnerung speichern", prompt: "Kurze, relevante Information", ignoreFocusOut: true });
+    const text = await vscode9.window.showInputBox({ title: "Erinnerung speichern", prompt: "Kurze, relevante Information", ignoreFocusOut: true });
     if (!text) return;
     const targets = this.projects.map((p) => p.bankId).filter((id) => Boolean(id));
     const globalId = this.configuration.get("globalMemory.bankId", "global");
-    const target = await vscode8.window.showQuickPick([.../* @__PURE__ */ new Set([globalId, ...targets])], { placeHolder: "Zielspeicherbank ausw\xE4hlen" });
+    const target = await vscode9.window.showQuickPick([.../* @__PURE__ */ new Set([globalId, ...targets])], { placeHolder: "Zielspeicherbank ausw\xE4hlen" });
     if (!target) return;
     const result = await this.client()?.retain(target, text, void 0, {
       async: this.configuration.get("retain.asyncPreferred", true),
       timeoutMs: this.configuration.get("timeout.retain", 18e4)
     });
     if (result) await this.recordPendingRetain(target, text, result);
-    if (result?.ok) vscode8.window.showInformationMessage("Erinnerung gespeichert.");
-    else vscode8.window.showErrorMessage(`Erinnerung konnte nicht gespeichert werden: ${result?.error ?? "Keine Verbindung"}`);
+    if (result?.ok) vscode9.window.showInformationMessage("Erinnerung gespeichert.");
+    else vscode9.window.showErrorMessage(`Erinnerung konnte nicht gespeichert werden: ${result?.error ?? "Keine Verbindung"}`);
   }
   async recallMemory() {
-    const query = await vscode8.window.showInputBox({ title: "Ged\xE4chtnis durchsuchen", prompt: "Suchtext eingeben", ignoreFocusOut: true });
+    const query = await vscode9.window.showInputBox({ title: "Ged\xE4chtnis durchsuchen", prompt: "Suchtext eingeben", ignoreFocusOut: true });
     if (!query) return;
     const targets = this.projects.map((p) => p.bankId).filter((id) => Boolean(id));
     const globalId = this.configuration.get("globalMemory.bankId", "global");
-    const target = await vscode8.window.showQuickPick([.../* @__PURE__ */ new Set([globalId, ...targets])], { placeHolder: "Speicherbank ausw\xE4hlen" });
+    const target = await vscode9.window.showQuickPick([.../* @__PURE__ */ new Set([globalId, ...targets])], { placeHolder: "Speicherbank ausw\xE4hlen" });
     if (!target) return;
     const budget = normalizeRecallBudget(this.configuration.get("recall.budget", "mid"));
     const maxTokens = this.configuration.get("recall.maxTokens", 4096);
     const result = await this.client()?.recall(target, query, budget, maxTokens, this.configuration.get("timeout.recall", 6e4));
     if (!result?.ok) {
-      vscode8.window.showErrorMessage(`Suche fehlgeschlagen: ${result?.error ?? "Keine Verbindung"}`);
+      vscode9.window.showErrorMessage(`Suche fehlgeschlagen: ${result?.error ?? "Keine Verbindung"}`);
       return;
     }
     const text = JSON.stringify(result.data, null, 2);
-    const document = await vscode8.workspace.openTextDocument({ language: "json", content: text });
-    await vscode8.window.showTextDocument(document);
+    const document = await vscode9.workspace.openTextDocument({ language: "json", content: text });
+    await vscode9.window.showTextDocument(document);
   }
   async reflect() {
-    const query = await vscode8.window.showInputBox({ title: "Reflect ausf\xFChren", prompt: "Frage oder Thema eingeben", ignoreFocusOut: true });
+    const query = await vscode9.window.showInputBox({ title: "Reflect ausf\xFChren", prompt: "Frage oder Thema eingeben", ignoreFocusOut: true });
     if (!query) return;
     const bankId = this.projects[0]?.bankId ?? this.configuration.get("globalMemory.bankId", "global");
     const budget = normalizeRecallBudget(this.configuration.get("recall.budget", "mid"));
     const maxTokens = this.configuration.get("recall.maxTokens", 4096);
     const result = await this.client()?.reflect(bankId, query, budget, maxTokens, this.configuration.get("timeout.reflect", 3e5));
     if (!result?.ok) {
-      vscode8.window.showErrorMessage(`Reflect fehlgeschlagen: ${result?.error ?? "Keine Verbindung"}`);
+      vscode9.window.showErrorMessage(`Reflect fehlgeschlagen: ${result?.error ?? "Keine Verbindung"}`);
       return;
     }
-    const document = await vscode8.workspace.openTextDocument({ language: "json", content: JSON.stringify(result.data, null, 2) });
-    await vscode8.window.showTextDocument(document);
+    const document = await vscode9.workspace.openTextDocument({ language: "json", content: JSON.stringify(result.data, null, 2) });
+    await vscode9.window.showTextDocument(document);
   }
   async selectBank() {
     const client = this.client();
     if (!client) return;
     const result = await client.listBanks();
     if (!result.ok || !result.data?.length) {
-      vscode8.window.showWarningMessage("Keine Speicherbanken verf\xFCgbar.");
+      vscode9.window.showWarningMessage("Keine Speicherbanken verf\xFCgbar.");
       return;
     }
-    const selected = await vscode8.window.showQuickPick(result.data.map((bank) => bank.bank_id), { placeHolder: "Speicherbank ausw\xE4hlen" });
+    const selected = await vscode9.window.showQuickPick(result.data.map((bank) => bank.bank_id), { placeHolder: "Speicherbank ausw\xE4hlen" });
     if (!selected || !this.projects[0]) return;
     this.projects[0].bankId = selected;
     this.projects[0].status = "active";
@@ -42356,11 +42603,11 @@ ${facts}`
     this.mcpProvider.setState(this.profiles, this.projects, void 0, this.activeProfile()?.id, this.configuration.get("globalMemory.bankId", "global"));
   }
   async createBank() {
-    const name = await vscode8.window.showInputBox({ title: "Speicherbank erstellen", prompt: "Speicherbank-ID", validateInput: (value) => /^[a-zA-Z0-9_.-]+$/.test(value) ? void 0 : "Nur Buchstaben, Zahlen, Punkt, Unterstrich und Bindestrich" });
+    const name = await vscode9.window.showInputBox({ title: "Speicherbank erstellen", prompt: "Speicherbank-ID", validateInput: (value) => /^[a-zA-Z0-9_.-]+$/.test(value) ? void 0 : "Nur Buchstaben, Zahlen, Punkt, Unterstrich und Bindestrich" });
     if (!name) return;
     const result = await this.client()?.createBank(name);
-    if (result?.ok) vscode8.window.showInformationMessage(`Speicherbank "${name}" erstellt.`);
-    else vscode8.window.showErrorMessage(`Speicherbank konnte nicht erstellt werden: ${result?.error ?? "Keine Verbindung"}`);
+    if (result?.ok) vscode9.window.showInformationMessage(`Speicherbank "${name}" erstellt.`);
+    else vscode9.window.showErrorMessage(`Speicherbank konnte nicht erstellt werden: ${result?.error ?? "Keine Verbindung"}`);
   }
   async removeProjectMapping() {
     if (!this.projects[0]) return;
@@ -42370,12 +42617,12 @@ ${facts}`
     this.mcpProvider.setState(this.profiles, this.projects, void 0, this.activeProfile()?.id, this.configuration.get("globalMemory.bankId", "global"));
   }
   async resetSettings() {
-    const confirm = await vscode8.window.showWarningMessage("Sollen alle NexMemory-Einstellungen zur\xFCckgesetzt werden?", { modal: true }, "Zur\xFCcksetzen");
+    const confirm = await vscode9.window.showWarningMessage("Sollen alle NexMemory-Einstellungen zur\xFCckgesetzt werden?", { modal: true }, "Zur\xFCcksetzen");
     if (confirm === "Zur\xFCcksetzen") {
       await this.configuration.reset();
       await this.context.workspaceState.update(this.projectKey, void 0);
       await this.context.workspaceState.update(this.profileKey, void 0);
-      vscode8.window.showInformationMessage("NexMemory-Einstellungen wurden zur\xFCckgesetzt.");
+      vscode9.window.showInformationMessage("NexMemory-Einstellungen wurden zur\xFCckgesetzt.");
     }
   }
   openLog() {
@@ -42385,7 +42632,7 @@ ${facts}`
     this.settings.open(section);
   }
   async showStatusMenu() {
-    const choice = await vscode8.window.showQuickPick([
+    const choice = await vscode9.window.showQuickPick([
       "Einstellungen \xF6ffnen",
       "Verbindung testen",
       "Speicherbank wechseln",
@@ -42407,13 +42654,13 @@ ${facts}`
       "Agent-Hooks installieren": "nexMemory.installHooks",
       "Diagnose \xF6ffnen": "nexMemory.runDiagnostics"
     };
-    if (choice) await vscode8.commands.executeCommand(commands4[choice]);
+    if (choice) await vscode9.commands.executeCommand(commands4[choice]);
   }
   async checkAgentIntegration() {
     this.logger.channel.show();
     const profile = this.activeProfile();
     const hookStatus = this.hookInstaller.status();
-    this.logger.info(`NexMemory-Integration: Umgebung ${vscode8.env.remoteName ?? "Lokal"}; Workspace Trust ${vscode8.workspace.isTrusted}`);
+    this.logger.info(`NexMemory-Integration: Umgebung ${vscode9.env.remoteName ?? "Lokal"}; Workspace Trust ${vscode9.workspace.isTrusted}`);
     if (!profile) {
       this.logger.error("Agentenintegration: Kein aktives Verbindungsprofil");
       return;
@@ -42456,7 +42703,7 @@ ${facts}`
   async diagnose() {
     this.logger.channel.show();
     const client = this.client();
-    this.logger.info(`Umgebung: ${vscode8.env.remoteName ?? "Lokal"}; Workspace Trust: ${vscode8.workspace.isTrusted}`);
+    this.logger.info(`Umgebung: ${vscode9.env.remoteName ?? "Lokal"}; Workspace Trust: ${vscode9.workspace.isTrusted}`);
     this.logger.info(`Agent-Hooks: ${this.hookInstaller.status().installed ? "installiert" : "nicht installiert"}; ${this.hookInstaller.status().configPath}`);
     this.logger.info("Unterst\xFCtzte Hook-Kontext\xFCbergabe: sessionStart und Pre/Post-Tool (je nach gew\xE4hltem Harness). UserPromptSubmit hat in Copilot-Command-Hooks keine Kontextausgabe.");
     this.logger.info(`Aktivit\xE4tsdaten: ${this.activity.getAll().length} Eintr\xE4ge`);
@@ -42489,7 +42736,7 @@ ${facts}`
       this.configuration.get("agentInstructions.text", HookInstaller.defaultInstruction)
     );
     this.activity.add({ timestamp: (/* @__PURE__ */ new Date()).toISOString(), event: "hook-install", bankId: "", operation: "tool", success: true });
-    vscode8.window.showInformationMessage(`NexMemory Agent-Hooks installiert: ${result.configPath}`);
+    vscode9.window.showInformationMessage(`NexMemory Agent-Hooks installiert: ${result.configPath}`);
   }
   getAgentInstruction() {
     const saved = this.configuration.get("agentInstructions.text", "");
@@ -42509,7 +42756,7 @@ ${facts}`
   async removeHooks() {
     this.hookInstaller.remove();
     this.activity.add({ timestamp: (/* @__PURE__ */ new Date()).toISOString(), event: "hook-remove", bankId: "", operation: "tool", success: true });
-    vscode8.window.showInformationMessage("NexMemory Agent-Hooks entfernt.");
+    vscode9.window.showInformationMessage("NexMemory Agent-Hooks entfernt.");
   }
   getActivity() {
     return this.activity.getAll();
@@ -42707,7 +42954,7 @@ ${this.truncateForTokens(project.text, this.configuration.get("automation.contex
 var controller;
 async function activate(context) {
   controller = new ExtensionController(context);
-  const register = (id, callback) => context.subscriptions.push(vscode9.commands.registerCommand(id, callback));
+  const register = (id, callback) => context.subscriptions.push(vscode10.commands.registerCommand(id, callback));
   register("nexMemory.openSettings", () => controller?.openSettings());
   register("nexMemory.statusMenu", () => controller?.showStatusMenu());
   register("nexMemory.openOverview", () => controller?.openSettings());
@@ -42733,14 +42980,14 @@ async function activate(context) {
   register("nexMemory.removeHooks", () => controller?.removeHooks());
   register("nexMemory.clearActivity", () => controller?.clearActivity());
   register("nexMemory.checkAgentIntegration", () => controller?.checkAgentIntegration());
-  context.subscriptions.push(vscode9.workspace.onDidChangeWorkspaceFolders(() => {
+  context.subscriptions.push(vscode10.workspace.onDidChangeWorkspaceFolders(() => {
     controller?.watchGit();
     void controller?.initialize();
   }));
-  context.subscriptions.push(vscode9.workspace.onDidGrantWorkspaceTrust(() => {
+  context.subscriptions.push(vscode10.workspace.onDidGrantWorkspaceTrust(() => {
     void controller?.initialize();
   }));
-  context.subscriptions.push(vscode9.workspace.onDidChangeConfiguration(() => controller?.initialize()));
+  context.subscriptions.push(vscode10.workspace.onDidChangeConfiguration(() => controller?.initialize()));
   await controller.start();
 }
 function deactivate() {
