@@ -277,7 +277,7 @@ else if(page==='Cache und Synchronisierung')h='<h2>Cache und Synchronisierung</h
 else if(page==='Sicherheit')h='<h2>Sicherheit</h2>'+boolRow('Workspace Trust erforderlich','nexMemory.security.requireWorkspaceTrust',state?.requireTrust??true)+boolRow('Geheimnisschutz','nexMemory.security.secretProtection',true)+'<p class="hint">API-Keys werden ausschließlich in SecretStorage gespeichert.</p>';
 else if(page==='Diagnose')h='<h2>Diagnose</h2><div class="actions"><button class="btn" data-command="nexMemory.runDiagnostics">Diagnose ausführen</button><button class="btn secondary" data-command="nexMemory.openLog">Protokoll öffnen</button></div>';
 else if(page==='Erweitert')h='<h2>Erweitert</h2>'+boolRow('Benachrichtigungen','nexMemory.notifications.enabled',true)+'<div class="form-grid">'+field('Verbindungs-Timeout','nexMemory.connection.timeout','15000',{type:'number'})+field('Wiederholungsversuche','nexMemory.connection.maxRetries','3',{type:'number'})+'</div>';
-else h='<h2>Über NexMemory</h2><div class="card"><h3>Version 0.3.8</h3><p>Unabhängige VS-Code-Erweiterung für projektbezogene Hindsight-Speicherbanken.</p></div>';
+else h='<h2>Über NexMemory</h2><div class="card"><h3>Version 0.3.9</h3><p>Unabhängige VS-Code-Erweiterung für projektbezogene Hindsight-Speicherbanken.</p></div>';
 document.getElementById('main').innerHTML='<section class="page active">'+h+'</section>';
 bindPage();
 if(page==='Dashboard'&&state)fillDashboard();

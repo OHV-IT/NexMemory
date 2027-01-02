@@ -53,6 +53,17 @@ export class HindsightClient {
     return `${this.profile.serverUrl.replace(/\/+$/, '')}${base}${path.startsWith('/') ? path : `/${path}`}`;
   }
 
+  private rootUrl(path: string): string {
+    if (!/^https?:\/\//i.test(this.profile.serverUrl)) return '';
+    return `${this.profile.serverUrl.replace(/\/+$/, '')}${path.startsWith('/') ? path : `/${path}`}`;
+  }
+
+  async requestRoot<T>(path: string, init: RequestInit = {}): Promise<RequestResult<T>> {
+    const profile = { ...this.profile, apiBasePath: '' };
+    const temporary = new HindsightClient(profile, this.secrets, this.logger, this.apiKeyOverride);
+    return temporary.request<T>(path, init);
+  }
+
   async request<T>(path: string, init: RequestInit = {}): Promise<RequestResult<T>> {
     if (!/^https?:\/\//i.test(this.profile.serverUrl)) {
       return { ok: false, error: 'Keine gültige Server-Adresse konfiguriert' };
@@ -157,8 +168,11 @@ export class HindsightClient {
   }
 
   getVersion(): Promise<RequestResult<unknown>> {
-    // The server reports version and feature flags on /v1/default/version.
     return this.request<unknown>('/version');
+  }
+
+  getOpenApi(): Promise<RequestResult<unknown>> {
+    return this.requestRoot('/openapi.json');
   }
 
   async listBanks(): Promise<RequestResult<BankInfo[]>> {

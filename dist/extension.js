@@ -7542,7 +7542,7 @@ function normalizeMaxTokens(value, fallback = 4096) {
 }
 
 // src/hindsight/HindsightClient.ts
-var HindsightClient = class {
+var HindsightClient = class _HindsightClient {
   constructor(profile, secrets, logger, apiKeyOverride) {
     this.profile = profile;
     this.secrets = secrets;
@@ -7576,6 +7576,15 @@ var HindsightClient = class {
     }
     const base = this.profile.apiBasePath.replace(/\/+$/, "") || "/v1/default";
     return `${this.profile.serverUrl.replace(/\/+$/, "")}${base}${path4.startsWith("/") ? path4 : `/${path4}`}`;
+  }
+  rootUrl(path4) {
+    if (!/^https?:\/\//i.test(this.profile.serverUrl)) return "";
+    return `${this.profile.serverUrl.replace(/\/+$/, "")}${path4.startsWith("/") ? path4 : `/${path4}`}`;
+  }
+  async requestRoot(path4, init = {}) {
+    const profile = { ...this.profile, apiBasePath: "" };
+    const temporary = new _HindsightClient(profile, this.secrets, this.logger, this.apiKeyOverride);
+    return temporary.request(path4, init);
   }
   async request(path4, init = {}) {
     if (!/^https?:\/\//i.test(this.profile.serverUrl)) {
@@ -7681,6 +7690,9 @@ var HindsightClient = class {
   }
   getVersion() {
     return this.request("/version");
+  }
+  getOpenApi() {
+    return this.requestRoot("/openapi.json");
   }
   async listBanks() {
     const banks = [];
@@ -8190,7 +8202,7 @@ else if(page==='Cache und Synchronisierung')h='<h2>Cache und Synchronisierung</h
 else if(page==='Sicherheit')h='<h2>Sicherheit</h2>'+boolRow('Workspace Trust erforderlich','nexMemory.security.requireWorkspaceTrust',state?.requireTrust??true)+boolRow('Geheimnisschutz','nexMemory.security.secretProtection',true)+'<p class="hint">API-Keys werden ausschlie\xDFlich in SecretStorage gespeichert.</p>';
 else if(page==='Diagnose')h='<h2>Diagnose</h2><div class="actions"><button class="btn" data-command="nexMemory.runDiagnostics">Diagnose ausf\xFChren</button><button class="btn secondary" data-command="nexMemory.openLog">Protokoll \xF6ffnen</button></div>';
 else if(page==='Erweitert')h='<h2>Erweitert</h2>'+boolRow('Benachrichtigungen','nexMemory.notifications.enabled',true)+'<div class="form-grid">'+field('Verbindungs-Timeout','nexMemory.connection.timeout','15000',{type:'number'})+field('Wiederholungsversuche','nexMemory.connection.maxRetries','3',{type:'number'})+'</div>';
-else h='<h2>\xDCber NexMemory</h2><div class="card"><h3>Version 0.3.8</h3><p>Unabh\xE4ngige VS-Code-Erweiterung f\xFCr projektbezogene Hindsight-Speicherbanken.</p></div>';
+else h='<h2>\xDCber NexMemory</h2><div class="card"><h3>Version 0.3.9</h3><p>Unabh\xE4ngige VS-Code-Erweiterung f\xFCr projektbezogene Hindsight-Speicherbanken.</p></div>';
 document.getElementById('main').innerHTML='<section class="page active">'+h+'</section>';
 bindPage();
 if(page==='Dashboard'&&state)fillDashboard();

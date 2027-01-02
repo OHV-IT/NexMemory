@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.9
+
+- Hindsight-Version wird korrekt über `/version` abgefragt; `/v1/default/version` wird nicht mehr verwendet.
+- OpenAPI-Diagnose verwendet `/openapi.json` auf der Serverwurzel.
+- Live-Verifikation bestätigt `/health`, `/openapi.json` und `/version` gegen Hindsight OSS 1.4.1.
+
 ## 0.3.8
 
 - Zentraler MCP-Server wird als benannte STDIO-Bridge `NexMemory` registriert statt als dynamischer HTTP-Endpunkt.
