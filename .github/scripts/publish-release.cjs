@@ -33,7 +33,10 @@ async function publishRelease({ version, tag, getRelease, gh, artifactDir }) {
     const args = ['release', 'create', tag, '--verify-tag', '--draft', '--title', tag, '--notes-file', 'release-notes.md'];
     if (version.includes('-')) args.push('--prerelease');
     gh(args);
-    release = await getRelease();
+    for (let attempt = 0; attempt < 10 && !release; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 250));
+      release = await getRelease();
+    }
   }
   if (!release || !Array.isArray(release.assets)) throw new Error('Release assets unavailable through GitHub API');
 
@@ -87,7 +90,11 @@ async function publishRelease({ version, tag, getRelease, gh, artifactDir }) {
     }
     if (release.draft) {
       gh(['release', 'edit', tag, '--draft=false']);
-      release = await getRelease();
+      for (let attempt = 0; attempt < 10; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 250));
+        release = await getRelease();
+        if (release && !release.draft && Array.isArray(release.assets)) break;
+      }
       if (!release || release.draft || !Array.isArray(release.assets) ||
           ![name, checksumName].every(assetName => release.assets.some(item =>
             item.name === assetName && item.state === 'uploaded' && item.size > 0))) {

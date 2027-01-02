@@ -115,6 +115,23 @@ test('existing draft is completed and published only after asset verification', 
   assert.ok(h.calls.some(args => args[1] === 'edit' && args.includes('--draft=false')));
 });
 
+test('new draft becomes visible through GitHub API after a short race', async t => {
+  const h = releaseHarness(t, {}, false);
+  let lookups = 0;
+  await publishRelease({
+    version: '1.2.3', tag: 'v1.2.3', artifactDir: h.dir, gh: h.gh,
+    getRelease: async () => {
+      lookups++;
+      if (lookups === 1 || lookups === 2) return null;
+      if (lookups <= 4) return h.getRelease();
+      return h.getRelease();
+    }
+  });
+  assert.equal(h.remote.get(h.name), 'built VSIX');
+  assert.ok(h.calls.some(args => args[1] === 'create'));
+  assert.ok(lookups >= 4);
+});
+
 test('immutable published release with missing assets is not modified', async t => {
   const h = releaseHarness(t, {}, true, { immutable: true });
   await assert.rejects(h.publish(), /immutable.*missing required assets/);
